@@ -23,6 +23,7 @@ export const SellerPinGate: React.FC<{ children: React.ReactNode }> = ({ childre
     setupSellerPin,
     verifySellerPin,
     ownerResetSellerPin,
+    unlockWithOwnerGoogle,
     lockSellerPov,
     firebaseUser,
     isCloudAdmin,
@@ -56,7 +57,7 @@ export const SellerPinGate: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Step 1: PIN Gate (First-run Setup OR PIN Verify + Owner Google Recovery)
   if (!sellerPinStatus.pinUnlocked) {
-    const isSetupMode = !sellerPinStatus.pinConfigured;
+    const isSetupMode = sellerPinStatus.apiAvailable && !sellerPinStatus.pinConfigured;
 
     const handleSubmit = async (e: React.FormEvent) => {
       e.preventDefault();
@@ -185,11 +186,14 @@ export const SellerPinGate: React.FC<{ children: React.ReactNode }> = ({ childre
                     type={showPinText ? 'text' : 'password'}
                     inputMode="text"
                     autoComplete="off"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     value={pinInput}
                     onChange={(e) => setPinInput(e.target.value)}
                     placeholder="••••"
                     required
-                    className="w-full px-10 py-3 rounded-xl bg-white dark:bg-[#15090B] border border-[#DAC2B3] dark:border-[#461D22] text-center font-mono text-base tracking-[0.18em]"
+                    className="w-full px-10 py-3 rounded-xl bg-white dark:bg-[#15090B] border border-[#DAC2B3] dark:border-[#461D22] text-center font-mono text-base tracking-[0.12em]"
                   />
                   <button
                     type="button"
@@ -245,18 +249,40 @@ export const SellerPinGate: React.FC<{ children: React.ReactNode }> = ({ childre
               </button>
 
               {!isSetupMode && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowOwnerReset(true);
-                    setErrorMsg('');
-                  }}
-                  className="w-full py-2 text-xs font-semibold text-[#6B2D33] dark:text-[#D9B282] hover:underline underline-offset-4 text-center"
-                >
-                  {language === 'id'
-                    ? 'Lupa PIN atau belum pernah atur PIN? Atur via Google Owner'
-                    : 'Forgot PIN or never set one? Reset via Owner Google'}
-                </button>
+                <div className="space-y-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={async () => {
+                      setErrorMsg('');
+                      setSubmitting(true);
+                      const res = await unlockWithOwnerGoogle();
+                      setSubmitting(false);
+                      if (!res.ok) setErrorMsg(res.error || 'Gagal masuk dengan Google Owner.');
+                    }}
+                    className="w-full py-2.5 px-3 rounded-xl border border-[#DAC2B3] dark:border-[#461D22] hover:bg-black/5 dark:hover:bg-white/5 text-xs font-semibold text-[#4D1B20] dark:text-[#FAF4EE] inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                  >
+                    <UserCheck className="w-3.5 h-3.5" />
+                    <span>
+                      {language === 'id'
+                        ? 'Atau Masuk Langsung via Google Owner'
+                        : 'Or Sign In Directly with Owner Google'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowOwnerReset(true);
+                      setErrorMsg('');
+                    }}
+                    className="w-full py-1.5 text-xs font-semibold text-[#6B2D33] dark:text-[#D9B282] hover:underline underline-offset-4 text-center"
+                  >
+                    {language === 'id'
+                      ? 'Lupa PIN atau belum sinkron di link publish? Atur PIN baru via Google Owner'
+                      : 'Forgot PIN or out of sync on published link? Reset PIN via Owner Google'}
+                  </button>
+                </div>
               )}
             </form>
           ) : (

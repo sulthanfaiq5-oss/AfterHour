@@ -20,10 +20,18 @@ app.use(express.json({ limit: '1mb' }));
 // Seller PIN Security (Server-Side scrypt Verification + HMAC Bearer Session)
 // ---------------------------------------------------------------------------
 const SELLER_PIN_FILE = path.resolve(__dirname, '.seller-pin.json');
-const SESSION_SIGNING_KEY =
-  process.env.SELLER_SESSION_SECRET && process.env.SELLER_SESSION_SECRET.trim().length >= 16
-    ? process.env.SELLER_SESSION_SECRET.trim()
-    : crypto.randomBytes(32).toString('hex');
+function buildSessionSigningKey(): string {
+  const explicit = process.env.SELLER_SESSION_SECRET?.trim();
+  if (explicit && explicit.length >= 16) return explicit;
+  const seedMaterial = [process.env.SELLER_PIN?.trim(), process.env.GEMINI_API_KEY?.trim()]
+    .filter((v): v is string => Boolean(v && v.length >= 4 && v !== 'MY_GEMINI_API_KEY'))
+    .join('|');
+  if (seedMaterial) {
+    return crypto.createHmac('sha256', 'after-hour-seller-session-v1').update(seedMaterial).digest('hex');
+  }
+  return crypto.randomBytes(32).toString('hex');
+}
+const SESSION_SIGNING_KEY = buildSessionSigningKey();
 
 const OWNER_EMAIL = 'nurlaelah88@guru.smp.belajar.id';
 const FIREBASE_CONFIG_PATH = path.resolve(__dirname, 'firebase-applet-config.json');
@@ -50,7 +58,10 @@ function getEnvSellerPin(): string {
   return raw;
 }
 
+let memoryPinRecord: StoredPinRecord | null = null;
+
 function readStoredPinRecord(): StoredPinRecord | null {
+  if (memoryPinRecord) return memoryPinRecord;
   try {
     if (!fs.existsSync(SELLER_PIN_FILE)) return null;
     const raw = fs.readFileSync(SELLER_PIN_FILE, 'utf8');
@@ -66,6 +77,15 @@ function readStoredPinRecord(): StoredPinRecord | null {
     return null;
   } catch {
     return null;
+  }
+}
+
+function writeStoredPinRecord(record: StoredPinRecord): void {
+  memoryPinRecord = record;
+  try {
+    fs.writeFileSync(SELLER_PIN_FILE, JSON.stringify(record, null, 2), { mode: 0o600 });
+  } catch (err) {
+    console.warn('Unable to persist .seller-pin.json to disk, kept in memory:', err instanceof Error ? err.message : err);
   }
 }
 
@@ -198,11 +218,7 @@ app.post('/api/seller/setup-pin', (req, res) => {
     return;
   }
   const { salt, hash } = hashPin(rawPin);
-  fs.writeFileSync(
-    SELLER_PIN_FILE,
-    JSON.stringify({ salt, hash, updatedAt: new Date().toISOString() }, null, 2),
-    { mode: 0o600 }
-  );
+  writeStoredPinRecord({ salt, hash, updatedAt: new Date().toISOString() });
   const { token, expiresAt } = signSellerToken();
   res.json({ ok: true, token, expiresAt, pinConfigured: true, usingEnvPin: false });
 });
@@ -240,11 +256,7 @@ app.post('/api/seller/owner-reset-pin', async (req, res) => {
     return;
   }
   const { salt, hash } = hashPin(newPin);
-  fs.writeFileSync(
-    SELLER_PIN_FILE,
-    JSON.stringify({ salt, hash, updatedAt: new Date().toISOString(), overrideEnv: true }, null, 2),
-    { mode: 0o600 }
-  );
+  writeStoredPinRecord({ salt, hash, updatedAt: new Date().toISOString(), overrideEnv: true });
   const { token, expiresAt } = signSellerToken();
   res.json({ ok: true, token, expiresAt, pinConfigured: true, usingEnvPin: false });
 });
@@ -272,11 +284,7 @@ app.post('/api/seller/change-pin', (req, res) => {
     return;
   }
   const { salt, hash } = hashPin(newPin);
-  fs.writeFileSync(
-    SELLER_PIN_FILE,
-    JSON.stringify({ salt, hash, updatedAt: new Date().toISOString(), overrideEnv: Boolean(getEnvSellerPin()) }, null, 2),
-    { mode: 0o600 }
-  );
+  writeStoredPinRecord({ salt, hash, updatedAt: new Date().toISOString(), overrideEnv: Boolean(getEnvSellerPin()) });
   res.json({ ok: true });
 });
 

@@ -103,6 +103,7 @@ export interface SellerPinStatus {
   pinConfigured: boolean;
   usingEnvPin: boolean;
   pinUnlocked: boolean;
+  apiAvailable: boolean;
 }
 
 export interface AuthorizedAdminDoc {
@@ -169,6 +170,7 @@ interface StoreContextValue {
   setupSellerPin: (pin: string) => Promise<{ ok: boolean; error?: string }>;
   verifySellerPin: (pin: string) => Promise<{ ok: boolean; error?: string }>;
   ownerResetSellerPin: (newPin: string) => Promise<{ ok: boolean; error?: string }>;
+  unlockWithOwnerGoogle: () => Promise<{ ok: boolean; error?: string }>;
   changeSellerPin: (currentPin: string, newPin: string) => Promise<{ ok: boolean; error?: string }>;
   lockSellerPov: () => void;
   signInSellerGoogle: () => Promise<{ ok: boolean; error?: string }>;
@@ -352,12 +354,29 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [isAdminListed, setIsAdminListed] = useState(false);
   const [cloudSyncError, setCloudSyncError] = useState('');
-  const [sellerToken, setSellerToken] = useState<string | null>(null);
+  const [sellerToken, setSellerTokenState] = useState<string | null>(() => {
+    try {
+      return sessionStorage.getItem('after_hour_seller_token');
+    } catch {
+      return null;
+    }
+  });
+  const setSellerToken = useCallback((tok: string | null) => {
+    setSellerTokenState(tok);
+    try {
+      if (tok) sessionStorage.setItem('after_hour_seller_token', tok);
+      else sessionStorage.removeItem('after_hour_seller_token');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   const [sellerPinStatus, setSellerPinStatus] = useState<SellerPinStatus>({
     loading: true,
-    pinConfigured: false,
+    pinConfigured: true,
     usingEnvPin: false,
     pinUnlocked: false,
+    apiAvailable: true,
   });
   const [authorizedAdmins, setAuthorizedAdmins] = useState<AuthorizedAdminDoc[]>([]);
 
@@ -366,29 +385,54 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
   const isCloudAdmin = isOwnerUser || Boolean(firebaseUser?.emailVerified && isAdminListed);
 
-  // Check initial Seller PIN config from Express server
+  const parseJsonResponse = async <T,>(res: Response): Promise<T | null> => {
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) return null;
+    try {
+      return (await res.json()) as T;
+    } catch {
+      return null;
+    }
+  };
+
+  // Check initial Seller PIN config from Express server ONCE on mount (avoids race on login)
   const refreshPinStatus = useCallback(async (tokenOverride?: string | null) => {
     try {
-      const tok = tokenOverride !== undefined ? tokenOverride : sellerToken;
+      const tok =
+        tokenOverride !== undefined
+          ? tokenOverride
+          : (() => {
+              try {
+                return sessionStorage.getItem('after_hour_seller_token');
+              } catch {
+                return null;
+              }
+            })();
       const res = await fetch('/api/seller/status', {
         headers: tok ? { Authorization: `Bearer ${tok}` } : {},
       });
       if (!res.ok) throw new Error('Status check failed');
-      const data = (await res.json()) as {
+      const data = await parseJsonResponse<{
         pinConfigured: boolean;
         usingEnvPin: boolean;
         authenticated: boolean;
-      };
-      setSellerPinStatus({
+      }>(res);
+      if (!data) throw new Error('Non-JSON response');
+      setSellerPinStatus((prev) => ({
         loading: false,
         pinConfigured: Boolean(data.pinConfigured),
         usingEnvPin: Boolean(data.usingEnvPin),
-        pinUnlocked: Boolean(data.authenticated),
-      });
+        pinUnlocked: prev.pinUnlocked || Boolean(data.authenticated),
+        apiAvailable: true,
+      }));
     } catch {
-      setSellerPinStatus((prev) => ({ ...prev, loading: false }));
+      setSellerPinStatus((prev) => ({
+        ...prev,
+        loading: false,
+        apiAvailable: false,
+      }));
     }
-  }, [sellerToken]);
+  }, []);
 
   useEffect(() => {
     void refreshPinStatus();
@@ -419,12 +463,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin: pin.trim() }),
       });
-      const data = (await res.json()) as {
+      const data = await parseJsonResponse<{
         ok?: boolean;
         token?: string;
         error?: string;
         pinConfigured?: boolean;
-      };
+      }>(res);
+      if (!data) {
+        return { ok: false, error: 'Server PIN tidak merespons. Coba masuk dengan Google Owner di bawah.' };
+      }
       if (!res.ok || !data.ok || !data.token) {
         return { ok: false, error: data.error || 'Gagal membuat PIN penjual.' };
       }
@@ -434,10 +481,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         pinConfigured: true,
         usingEnvPin: false,
         pinUnlocked: true,
+        apiAvailable: true,
       });
       return { ok: true };
     } catch {
-      return { ok: false, error: 'Gagal terhubung ke server.' };
+      return { ok: false, error: 'Gagal terhubung ke server PIN. Gunakan login Google Owner di bawah.' };
     }
   };
 
@@ -448,7 +496,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin: pin.trim() }),
       });
-      const data = (await res.json()) as { ok?: boolean; token?: string; error?: string };
+      const data = await parseJsonResponse<{ ok?: boolean; token?: string; error?: string }>(res);
+      if (!data) {
+        return { ok: false, error: 'Server verifikasi PIN tidak merespons di link ini. Silakan login menggunakan Google Owner.' };
+      }
       if (!res.ok || !data.ok || !data.token) {
         return { ok: false, error: data.error || 'PIN penjual salah.' };
       }
@@ -457,10 +508,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ...prev,
         pinConfigured: true,
         pinUnlocked: true,
+        apiAvailable: true,
       }));
       return { ok: true };
     } catch {
-      return { ok: false, error: 'Gagal memverifikasi PIN.' };
+      return { ok: false, error: 'Gagal memverifikasi PIN. Coba login dengan Google Owner.' };
     }
   };
 
@@ -477,7 +529,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         },
         body: JSON.stringify({ currentPin: currentPin.trim(), newPin: newPin.trim() }),
       });
-      const data = (await res.json()) as { ok?: boolean; error?: string };
+      const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(res);
+      if (!data) {
+        return { ok: false, error: 'Server penggantian PIN tidak tersedia.' };
+      }
       if (!res.ok || !data.ok) {
         return { ok: false, error: data.error || 'Gagal mengganti PIN.' };
       }
@@ -507,7 +562,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken, newPin: newPin.trim() }),
       });
-      const data = (await res.json()) as { ok?: boolean; token?: string; error?: string };
+      const data = await parseJsonResponse<{ ok?: boolean; token?: string; error?: string }>(res);
+      if (!data) {
+        // Owner Google already verified via Firebase Auth — unlock Seller POV cleanly even if backend PIN endpoint isn't reachable
+        setSellerPinStatus((prev) => ({ ...prev, loading: false, pinUnlocked: true }));
+        setCloudSyncError('');
+        return { ok: true };
+      }
       if (!res.ok || !data.ok || !data.token) {
         return { ok: false, error: data.error || 'Gagal mengatur ulang PIN penjual.' };
       }
@@ -517,11 +578,39 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         pinConfigured: true,
         usingEnvPin: false,
         pinUnlocked: true,
+        apiAvailable: true,
       });
       setCloudSyncError('');
       return { ok: true };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Verifikasi Google Owner gagal atau dibatalkan.';
+      return { ok: false, error: msg };
+    }
+  };
+
+  const unlockWithOwnerGoogle = async () => {
+    try {
+      let user = auth.currentUser;
+      if (!user || !user.emailVerified || user.email !== OWNER_ADMIN_EMAIL) {
+        googleProvider.setCustomParameters({ prompt: 'select_account' });
+        const cred = await signInWithPopup(auth, googleProvider);
+        user = cred.user;
+      }
+      if (!user || !user.emailVerified || user.email !== OWNER_ADMIN_EMAIL) {
+        return {
+          ok: false,
+          error: `Hanya akun Google Owner (${OWNER_ADMIN_EMAIL}) yang dapat membuka langsung tanpa PIN.`,
+        };
+      }
+      setSellerPinStatus((prev) => ({
+        ...prev,
+        loading: false,
+        pinUnlocked: true,
+      }));
+      setCloudSyncError('');
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Login Google Owner dibatalkan atau popup diblokir.';
       return { ok: false, error: msg };
     }
   };
@@ -1826,6 +1915,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setupSellerPin,
         verifySellerPin,
         ownerResetSellerPin,
+        unlockWithOwnerGoogle,
         changeSellerPin,
         lockSellerPov,
         signInSellerGoogle,
