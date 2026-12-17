@@ -1,0 +1,297 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 2 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwnerEmail() {
+      return isVerifiedUser() && request.auth.token.email == 'nurlaelah88@guru.smp.belajar.id';
+    }
+
+    function isAdmin() {
+      return isOwnerEmail() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidOrderCreate(data, orderId) {
+      return data.keys().hasAll([
+        'id', 'orderNumber', 'createdAtDisplay', 'customerLabel', 'method',
+        'paymentMethod', 'itemsSummary', 'items', 'subtotal', 'discount',
+        'serviceFee', 'tax', 'deliveryFee', 'total', 'totalCost', 'status',
+        'paymentSimulationNote', 'pointsEarned', 'source', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'orderNumber', 'createdAtDisplay', 'customerLabel', 'method',
+        'paymentMethod', 'tableNumber', 'pickupTime', 'itemsSummary', 'items',
+        'subtotal', 'discount', 'promoCode', 'serviceFee', 'tax', 'deliveryFee',
+        'total', 'totalCost', 'status', 'paymentSimulationNote', 'pointsEarned',
+        'source', 'createdAt', 'updatedAt'
+      ])
+      && data.id == orderId
+      && isValidId(data.id)
+      && data.orderNumber is string && data.orderNumber.size() >= 4 && data.orderNumber.size() <= 32
+      && data.createdAtDisplay is string && data.createdAtDisplay.size() >= 4 && data.createdAtDisplay.size() <= 32
+      && data.customerLabel is string && data.customerLabel.size() >= 1 && data.customerLabel.size() <= 80
+      && data.method in ['Dine In', 'Pick Up', 'Delivery']
+      && data.paymentMethod in ['QRIS', 'Cashier / Tunai', 'Split Bill']
+      && (!('tableNumber' in data) || (data.tableNumber is string && data.tableNumber.size() <= 40))
+      && (!('pickupTime' in data) || (data.pickupTime is string && data.pickupTime.size() <= 40))
+      && (!('promoCode' in data) || (data.promoCode is string && data.promoCode.size() <= 32))
+      && data.itemsSummary is string && data.itemsSummary.size() >= 1 && data.itemsSummary.size() <= 1000
+      && data.items is list && data.items.size() >= 1 && data.items.size() <= 30 && data.items[0] is map
+      && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 100000000
+      && data.discount is number && data.discount >= 0 && data.discount <= data.subtotal
+      && data.serviceFee is number && data.serviceFee >= 0 && data.serviceFee <= 10000000
+      && data.tax is number && data.tax >= 0 && data.tax <= 20000000
+      && data.deliveryFee is number && data.deliveryFee >= 0 && data.deliveryFee <= 500000
+      && data.total is number && data.total >= 0 && data.total <= 130000000
+      && data.totalCost is number && data.totalCost >= 0 && data.totalCost <= 100000000
+      && data.status in ['Order Received', 'Confirmed']
+      && data.paymentSimulationNote is string && data.paymentSimulationNote.size() <= 180
+      && data.pointsEarned is number && data.pointsEarned >= 0 && data.pointsEarned <= 100000
+      && data.source in ['web', 'pos']
+      && data.createdAt == request.time
+      && data.updatedAt == request.time;
+    }
+
+    function isValidOrderUpdate(data, prev, orderId) {
+      return isValidId(orderId)
+      && data.id == prev.id
+      && data.orderNumber == prev.orderNumber
+      && data.createdAt == prev.createdAt
+      && data.status in ['Order Received', 'Confirmed', 'Preparing', 'Ready for Pickup', 'Out for Delivery', 'Completed']
+      && data.updatedAt == request.time;
+    }
+
+    function isValidOrderContactCreate(data, orderId) {
+      return data.keys().hasAll(['orderId', 'customerPhone', 'deliveryAddress', 'createdAt'])
+      && data.keys().hasOnly(['orderId', 'customerPhone', 'deliveryAddress', 'createdAt'])
+      && data.orderId == orderId
+      && isValidId(data.orderId)
+      && data.customerPhone is string && data.customerPhone.size() <= 40
+      && data.deliveryAddress is string && data.deliveryAddress.size() <= 240
+      && data.createdAt == request.time;
+    }
+
+    function isValidCatalogOverride(data, productId) {
+      return data.keys().hasAll(['id', 'price', 'available', 'isPublic', 'updatedAt'])
+      && data.keys().hasOnly([
+        'id', 'name', 'nameEn', 'category', 'price', 'available',
+        'isBestSeller', 'descriptionId', 'descriptionEn', 'image',
+        'isDrink', 'supportsBeans', 'isCustom', 'isPublic', 'updatedAt'
+      ])
+      && data.id == productId
+      && isValidId(data.id)
+      && (!('name' in data) || (data.name is string && data.name.size() >= 1 && data.name.size() <= 120))
+      && (!('nameEn' in data) || (data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 120))
+      && (!('category' in data) || (data.category is string && data.category.size() >= 1 && data.category.size() <= 40))
+      && data.price is number && data.price >= 1000 && data.price <= 2000000
+      && data.available is bool
+      && (!('isBestSeller' in data) || data.isBestSeller is bool)
+      && (!('descriptionId' in data) || (data.descriptionId is string && data.descriptionId.size() <= 400))
+      && (!('descriptionEn' in data) || (data.descriptionEn is string && data.descriptionEn.size() <= 400))
+      && (!('image' in data) || (data.image is string && data.image.size() <= 300))
+      && (!('isDrink' in data) || data.isDrink is bool)
+      && (!('supportsBeans' in data) || data.supportsBeans is bool)
+      && (!('isCustom' in data) || data.isCustom is bool)
+      && data.isPublic == true
+      && data.updatedAt == request.time;
+    }
+
+    function isValidStorePromo(data, promoId) {
+      return data.keys().hasAll(['id', 'isPublic', 'updatedAt'])
+      && data.keys().hasOnly(['id', 'active', 'pointsRulePerAmount', 'isPublic', 'updatedAt'])
+      && data.id == promoId
+      && isValidId(data.id)
+      && (!('active' in data) || data.active is bool)
+      && (!('pointsRulePerAmount' in data) || (data.pointsRulePerAmount is number && data.pointsRulePerAmount >= 1000 && data.pointsRulePerAmount <= 1000000))
+      && data.isPublic == true
+      && data.updatedAt == request.time;
+    }
+
+    function isValidAdminUser(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'addedBy', 'createdAt'])
+      && data.keys().hasOnly(['uid', 'email', 'role', 'addedBy', 'createdAt'])
+      && data.uid == uid
+      && isValidId(data.uid)
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+      && data.role in ['Owner', 'Manager', 'Cashier', 'Barista/Kitchen', 'Finance']
+      && data.addedBy is string && data.addedBy.size() >= 3 && data.addedBy.size() <= 160
+      && data.createdAt == request.time;
+    }
+
+    function isValidSellerLedger(data, entryId) {
+      return data.keys().hasAll(['id', 'kind', 'date', 'createdAt'])
+      && data.keys().hasOnly([
+        'id', 'kind', 'txNumber', 'date', 'descriptionId', 'descriptionEn',
+        'entryType', 'source', 'category', 'amount', 'accountCode', 'lines', 'createdAt'
+      ])
+      && data.id == entryId
+      && isValidId(data.id)
+      && data.kind in ['journal', 'expense']
+      && data.date is string && data.date.size() >= 8 && data.date.size() <= 20
+      && (!('txNumber' in data) || (data.txNumber is string && data.txNumber.size() <= 40))
+      && (!('descriptionId' in data) || (data.descriptionId is string && data.descriptionId.size() <= 240))
+      && (!('descriptionEn' in data) || (data.descriptionEn is string && data.descriptionEn.size() <= 240))
+      && (!('entryType' in data) || (data.entryType is string && data.entryType.size() <= 30))
+      && (!('source' in data) || (data.source is string && data.source.size() <= 40))
+      && (!('category' in data) || (data.category is string && data.category.size() <= 40))
+      && (!('amount' in data) || (data.amount is number && data.amount >= 0 && data.amount <= 500000000))
+      && (!('accountCode' in data) || (data.accountCode is string && data.accountCode.size() <= 20))
+      && (!('lines' in data) || (data.lines is list && data.lines.size() <= 20))
+      && data.createdAt == request.time;
+    }
+
+    function isValidInventoryOverride(data, itemId) {
+      return data.keys().hasAll(['id', 'stock', 'lastUpdated', 'updatedAt'])
+      && data.keys().hasOnly(['id', 'stock', 'lastUpdated', 'updatedAt'])
+      && data.id == itemId
+      && isValidId(data.id)
+      && data.stock is number && data.stock >= 0 && data.stock <= 1000000
+      && data.lastUpdated is string && data.lastUpdated.size() >= 8 && data.lastUpdated.size() <= 20
+      && data.updatedAt == request.time;
+    }
+
+    function isValidReservationCreate(data, reservationId) {
+      return data.keys().hasAll(['id', 'name', 'date', 'time', 'guests', 'zone', 'status', 'createdAt'])
+      && data.keys().hasOnly(['id', 'name', 'date', 'time', 'guests', 'zone', 'status', 'createdAt'])
+      && data.id == reservationId
+      && isValidId(data.id)
+      && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+      && data.date is string && data.date.size() >= 8 && data.date.size() <= 20
+      && data.time is string && data.time.size() >= 4 && data.time.size() <= 12
+      && data.guests is number && data.guests >= 1 && data.guests <= 20
+      && data.zone in ['Quiet Focus', 'Communal Table', 'Patio Sage']
+      && data.status == 'Simulated Hold'
+      && data.createdAt == request.time;
+    }
+
+    function isValidReservationUpdate(data, prev, reservationId) {
+      return isValidId(reservationId)
+      && data.id == prev.id
+      && data.createdAt == prev.createdAt
+      && data.status in ['Simulated Hold', 'Confirmed', 'Cancelled'];
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    // Live order queue:
+    // - Guest buyers can create orders and track their own unguessable orderId via get
+    // - Only verified Seller/Admin can list all orders or advance order status
+    match /orders/{orderId} {
+      allow get: if isAdmin() || isValidId(orderId);
+      allow list: if isAdmin();
+      allow create: if isValidId(orderId) && isValidOrderCreate(incoming(), orderId);
+      allow update: if isValidOrderUpdate(incoming(), existing(), orderId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && isAdmin();
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // Isolated PII contact details for orders (Seller/Admin only for read; atomic batch write on create)
+    match /order_contacts/{orderId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(orderId)
+        && isValidOrderContactCreate(incoming(), orderId)
+        && existsAfter(/databases/$(database)/documents/orders/$(orderId));
+      allow update, delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // Public menu overrides (price & stock availability edited by Seller, synced live to Buyers)
+    match /catalog_overrides/{productId} {
+      allow get: if isValidId(productId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create, update: if isValidId(productId)
+        && isValidCatalogOverride(incoming(), productId)
+        && isAdmin();
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // Public promo active state & points rule
+    match /store_promos/{promoId} {
+      allow get: if isValidId(promoId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create, update: if isValidId(promoId)
+        && isValidStorePromo(incoming(), promoId)
+        && isAdmin();
+      allow delete: if isAdmin() && isValidId(promoId);
+    }
+
+    // Authorized Seller/Staff UIDs (bootstrapped Owner email manages staff access)
+    match /admins/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(uid)
+        && isValidAdminUser(incoming(), uid)
+        && isOwnerEmail();
+      allow delete: if isOwnerEmail() && isValidId(uid);
+    }
+
+    // Seller-only internal accounting & expenses
+    match /seller_ledger/{entryId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(entryId)
+        && isValidSellerLedger(incoming(), entryId)
+        && isAdmin();
+      allow update, delete: if isAdmin() && isValidId(entryId);
+    }
+
+    // Seller-only inventory stock overrides
+    match /store_inventory/{itemId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(itemId)
+        && isValidInventoryOverride(incoming(), itemId)
+        && isAdmin();
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    // Table reservations (Buyer creates, Seller reads/updates)
+    match /reservations/{reservationId} {
+      allow get: if isAdmin() || isValidId(reservationId);
+      allow list: if isAdmin();
+      allow create: if isValidId(reservationId) && isValidReservationCreate(incoming(), reservationId);
+      allow update: if isValidReservationUpdate(incoming(), existing(), reservationId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+        && isAdmin();
+      allow delete: if isAdmin() && isValidId(reservationId);
+    }
+
+    // Startup connection check document
+    match /test/connection {
+      allow get: if resource == null || isAdmin();
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "KOPI RUANG",
+  "description": "Your Mood, Your Moment, Your Coffee — Coffee shop digital dengan pemesanan, Mood Maker AI, Digital Latte Art, Event Personalization, Ruang Rewards, Admin Operations, dan Business Insights.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

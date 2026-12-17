@@ -1,0 +1,205 @@
+{
+  "entities": {
+    "Order": {
+      "title": "Order",
+      "description": "Public/kitchen-safe order record synced in real time between Buyer and Seller devices (no phone or street address PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderNumber": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "createdAtDisplay": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "customerLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "method": { "type": "string", "enum": ["Dine In", "Pick Up", "Delivery"] },
+        "paymentMethod": { "type": "string", "enum": ["QRIS", "Cashier / Tunai", "Split Bill"] },
+        "tableNumber": { "type": "string", "maxLength": 40 },
+        "pickupTime": { "type": "string", "maxLength": 40 },
+        "itemsSummary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discount": { "type": "number" },
+        "promoCode": { "type": "string", "maxLength": 32 },
+        "serviceFee": { "type": "number" },
+        "tax": { "type": "number" },
+        "deliveryFee": { "type": "number" },
+        "total": { "type": "number" },
+        "totalCost": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["Order Received", "Confirmed", "Preparing", "Ready for Pickup", "Out for Delivery", "Completed"]
+        },
+        "paymentSimulationNote": { "type": "string", "maxLength": 180 },
+        "pointsEarned": { "type": "number" },
+        "source": { "type": "string", "enum": ["web", "pos"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "orderNumber",
+        "createdAtDisplay",
+        "customerLabel",
+        "method",
+        "paymentMethod",
+        "itemsSummary",
+        "items",
+        "subtotal",
+        "discount",
+        "serviceFee",
+        "tax",
+        "deliveryFee",
+        "total",
+        "totalCost",
+        "status",
+        "paymentSimulationNote",
+        "pointsEarned",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderContact": {
+      "title": "OrderContact",
+      "description": "Isolated PII contact details (phone and delivery address) for an order, readable only by verified Seller/Admin.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "deliveryAddress": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "customerPhone", "deliveryAddress", "createdAt"]
+    },
+    "CatalogOverride": {
+      "title": "CatalogOverride",
+      "description": "Storefront product price, availability, or custom item synced from Seller to all Buyer devices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nameEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "price": { "type": "number" },
+        "available": { "type": "boolean" },
+        "isBestSeller": { "type": "boolean" },
+        "descriptionId": { "type": "string", "maxLength": 400 },
+        "descriptionEn": { "type": "string", "maxLength": 400 },
+        "image": { "type": "string", "maxLength": 300 },
+        "isDrink": { "type": "boolean" },
+        "supportsBeans": { "type": "boolean" },
+        "isCustom": { "type": "boolean" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "price", "available", "isPublic", "updatedAt"]
+    },
+    "StorePromo": {
+      "title": "StorePromo",
+      "description": "Public promo active status and loyalty points rule managed by Seller.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "active": { "type": "boolean" },
+        "pointsRulePerAmount": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "isPublic", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized Seller/Staff Google UID record for Firestore RBAC.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 6, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["Owner", "Manager", "Cashier", "Barista/Kitchen", "Finance"] },
+        "addedBy": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "addedBy", "createdAt"]
+    },
+    "SellerLedgerEntry": {
+      "title": "SellerLedgerEntry",
+      "description": "Internal business accounting journal entries and expenses synced across Seller devices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["journal", "expense"] },
+        "txNumber": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "descriptionId": { "type": "string", "maxLength": 240 },
+        "descriptionEn": { "type": "string", "maxLength": 240 },
+        "entryType": { "type": "string", "maxLength": 30 },
+        "source": { "type": "string", "maxLength": 40 },
+        "category": { "type": "string", "maxLength": 40 },
+        "amount": { "type": "number" },
+        "accountCode": { "type": "string", "maxLength": 20 },
+        "lines": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "kind", "date", "createdAt"]
+    },
+    "InventoryOverride": {
+      "title": "InventoryOverride",
+      "description": "Internal inventory stock level override managed by Seller.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "stock": { "type": "number" },
+        "lastUpdated": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "stock", "lastUpdated", "updatedAt"]
+    },
+    "Reservation": {
+      "title": "Reservation",
+      "description": "Table reservation created by a customer and viewed by Seller.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "time": { "type": "string", "minLength": 4, "maxLength": 12 },
+        "guests": { "type": "number" },
+        "zone": { "type": "string", "enum": ["Quiet Focus", "Communal Table", "Patio Sage"] },
+        "status": { "type": "string", "enum": ["Simulated Hold", "Confirmed", "Cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "date", "time", "guests", "zone", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Live order queue synced between buyer checkout and seller dashboard (no PII)."
+    },
+    "/order_contacts/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderContact" },
+      "description": "Isolated PII contact details for orders (Seller/Admin read only)."
+    },
+    "/catalog_overrides/{productId}": {
+      "schema": { "$ref": "#/entities/CatalogOverride" },
+      "description": "Public product price and stock overrides edited by Seller."
+    },
+    "/store_promos/{promoId}": {
+      "schema": { "$ref": "#/entities/StorePromo" },
+      "description": "Promo active state and loyalty points rules."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized staff UIDs allowed into Seller/Admin Firestore data."
+    },
+    "/seller_ledger/{entryId}": {
+      "schema": { "$ref": "#/entities/SellerLedgerEntry" },
+      "description": "Seller accounting journal and expense entries."
+    },
+    "/store_inventory/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryOverride" },
+      "description": "Seller inventory stock overrides."
+    },
+    "/reservations/{reservationId}": {
+      "schema": { "$ref": "#/entities/Reservation" },
+      "description": "Table reservations submitted by buyers for Seller."
+    }
+  }
+}

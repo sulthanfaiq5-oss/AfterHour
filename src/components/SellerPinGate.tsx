@@ -1,0 +1,600 @@
+import React, { useState } from 'react';
+import {
+  Check,
+  CheckCircle2,
+  Copy,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  LogOut,
+  ShieldCheck,
+  UserCheck,
+  Wifi,
+} from 'lucide-react';
+import { useStore } from '../context/StoreContext';
+import { OWNER_ADMIN_EMAIL } from '../firebase';
+
+export const SellerPinGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const {
+    language,
+    setPovMode,
+    sellerPinStatus,
+    setupSellerPin,
+    verifySellerPin,
+    ownerResetSellerPin,
+    lockSellerPov,
+    firebaseUser,
+    isCloudAdmin,
+    cloudSyncError,
+    signInSellerGoogle,
+    signOutSellerGoogle,
+  } = useStore();
+
+  const [pinInput, setPinInput] = useState('');
+  const [confirmPinInput, setConfirmPinInput] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [copiedUid, setCopiedUid] = useState(false);
+  const [showOwnerReset, setShowOwnerReset] = useState(false);
+  const [resetPinInput, setResetPinInput] = useState('');
+  const [resetConfirmInput, setResetConfirmInput] = useState('');
+  const [resetMsg, setResetMsg] = useState('');
+  const [resetSubmitting, setResetSubmitting] = useState(false);
+  const [showPinText, setShowPinText] = useState(false);
+  const [googleAuthError, setGoogleAuthError] = useState('');
+  const [googleAuthLoading, setGoogleAuthLoading] = useState(false);
+  const [allowOfflinePreview, setAllowOfflinePreview] = useState(false);
+
+  if (sellerPinStatus.loading) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-20 text-center text-sm text-[#6B4649] dark:text-[#DECBC0]">
+        {language === 'id' ? 'Memeriksa akses penjual...' : 'Checking seller access...'}
+      </div>
+    );
+  }
+
+  // Step 1: PIN Gate (First-run Setup OR PIN Verify + Owner Google Recovery)
+  if (!sellerPinStatus.pinUnlocked) {
+    const isSetupMode = !sellerPinStatus.pinConfigured;
+
+    const handleSubmit = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setErrorMsg('');
+      const cleanPin = pinInput.trim();
+      if (!/^[a-zA-Z0-9]{4,32}$/.test(cleanPin)) {
+        setErrorMsg(
+          language === 'id'
+            ? 'PIN harus 4–32 karakter angka atau huruf tanpa spasi.'
+            : 'PIN must be 4–32 alphanumeric characters without spaces.'
+        );
+        return;
+      }
+
+      if (isSetupMode) {
+        if (cleanPin !== confirmPinInput.trim()) {
+          setErrorMsg(
+            language === 'id'
+              ? 'Konfirmasi PIN tidak cocok.'
+              : 'PIN confirmation does not match.'
+          );
+          return;
+        }
+        setSubmitting(true);
+        const res = await setupSellerPin(cleanPin);
+        setSubmitting(false);
+        if (!res.ok) setErrorMsg(res.error || 'Gagal menyimpan PIN.');
+        else {
+          setPinInput('');
+          setConfirmPinInput('');
+        }
+      } else {
+        setSubmitting(true);
+        const res = await verifySellerPin(cleanPin);
+        setSubmitting(false);
+        if (!res.ok) setErrorMsg(res.error || 'PIN salah.');
+        else setPinInput('');
+      }
+    };
+
+    const handleOwnerReset = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setResetMsg('');
+      const cleanPin = resetPinInput.trim();
+      if (!/^[a-zA-Z0-9]{4,32}$/.test(cleanPin)) {
+        setResetMsg(
+          language === 'id'
+            ? 'PIN baru harus 4–32 karakter angka atau huruf tanpa spasi.'
+            : 'New PIN must be 4–32 alphanumeric characters without spaces.'
+        );
+        return;
+      }
+      if (cleanPin !== resetConfirmInput.trim()) {
+        setResetMsg(
+          language === 'id'
+            ? 'Konfirmasi PIN baru tidak cocok.'
+            : 'New PIN confirmation does not match.'
+        );
+        return;
+      }
+      setResetSubmitting(true);
+      const res = await ownerResetSellerPin(cleanPin);
+      setResetSubmitting(false);
+      if (!res.ok) {
+        setResetMsg(res.error || 'Gagal mengatur ulang PIN via Google Owner.');
+      } else {
+        setResetPinInput('');
+        setResetConfirmInput('');
+        setShowOwnerReset(false);
+      }
+    };
+
+    return (
+      <div className="max-w-md mx-auto px-4 py-14">
+        <div className="rounded-3xl bg-[#F4EAE1] dark:bg-[#211013] border border-[#DAC2B3] dark:border-[#461D22] p-7 shadow-lg space-y-6">
+          <div className="text-center space-y-2">
+            <div className="w-12 h-12 rounded-2xl bg-[#4D1B20] text-[#D9B282] flex items-center justify-center mx-auto">
+              {isSetupMode || showOwnerReset ? (
+                <KeyRound className="w-6 h-6" />
+              ) : (
+                <Lock className="w-6 h-6" />
+              )}
+            </div>
+            <h1 className="font-display text-2xl font-semibold text-[#2A1215] dark:text-[#FAF4EE]">
+              {isSetupMode
+                ? language === 'id'
+                  ? 'Buat PIN Khusus Penjual'
+                  : 'Create Seller Access PIN'
+                : showOwnerReset
+                ? language === 'id'
+                  ? 'Atur PIN Baru via Google Owner'
+                  : 'Reset PIN via Owner Google'
+                : language === 'id'
+                ? 'Akses Terkunci — POV Penjual'
+                : 'Seller POV Locked'}
+            </h1>
+            <p className="text-xs text-[#6B4649] dark:text-[#DECBC0] leading-relaxed">
+              {isSetupMode
+                ? language === 'id'
+                  ? 'Atur PIN khusus (4–32 digit/karakter) agar hanya kasir & pemilik AFTER HOUR yang bisa membuka pesanan masuk, mengubah harga, dan mengelola kas.'
+                  : 'Set a private PIN (4–32 digits/chars) so only AFTER HOUR staff & owners can view incoming orders, update prices, and manage cash.'
+                : showOwnerReset
+                ? language === 'id'
+                  ? `Verifikasi dengan akun Google Owner (${OWNER_ADMIN_EMAIL}) untuk langsung membuat PIN penjual baru dan membuka POV Penjual.`
+                  : `Verify with the Owner Google account (${OWNER_ADMIN_EMAIL}) to directly set a new Seller PIN and unlock Seller POV.`
+                : language === 'id'
+                ? 'Masukkan PIN khusus penjual untuk melihat antrean pesanan real-time dari HP pelanggan dan mengontrol status dapur.'
+                : 'Enter your Seller PIN to view real-time customer orders and update kitchen status.'}
+            </p>
+          </div>
+
+          {!showOwnerReset || isSetupMode ? (
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#4D1B20] dark:text-[#DECBC0]">
+                  {isSetupMode
+                    ? language === 'id'
+                      ? 'PIN Penjual Baru (4–32 karakter)'
+                      : 'New Seller PIN (4–32 chars)'
+                    : language === 'id'
+                    ? 'Masukkan PIN Penjual'
+                    : 'Enter Seller PIN'}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPinText ? 'text' : 'password'}
+                    inputMode="text"
+                    autoComplete="off"
+                    value={pinInput}
+                    onChange={(e) => setPinInput(e.target.value)}
+                    placeholder="••••"
+                    required
+                    className="w-full px-10 py-3 rounded-xl bg-white dark:bg-[#15090B] border border-[#DAC2B3] dark:border-[#461D22] text-center font-mono text-base tracking-[0.18em]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPinText((v) => !v)}
+                    aria-label={showPinText ? 'Sembunyikan PIN' : 'Tampilkan PIN'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7D585B] hover:text-[#4D1B20] dark:text-[#DECBC0]"
+                  >
+                    {showPinText ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {isSetupMode && (
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#4D1B20] dark:text-[#DECBC0]">
+                    {language === 'id' ? 'Ulangi PIN Penjual' : 'Confirm Seller PIN'}
+                  </label>
+                  <input
+                    type={showPinText ? 'text' : 'password'}
+                    inputMode="text"
+                    autoComplete="off"
+                    value={confirmPinInput}
+                    onChange={(e) => setConfirmPinInput(e.target.value)}
+                    placeholder="••••"
+                    required
+                    className="w-full px-4 py-3 rounded-xl bg-white dark:bg-[#15090B] border border-[#DAC2B3] dark:border-[#461D22] text-center font-mono text-base tracking-[0.18em]"
+                  />
+                </div>
+              )}
+
+              {errorMsg && (
+                <p className="text-xs font-semibold text-[#B94A3E] bg-[#B94A3E]/10 px-3 py-2 rounded-lg text-center">
+                  {errorMsg}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full py-3 rounded-xl bg-[#4D1B20] hover:bg-[#65242B] text-white dark:bg-[#D9B282] dark:text-[#1F0B0D] text-sm font-semibold transition-colors disabled:opacity-50"
+              >
+                {submitting
+                  ? language === 'id'
+                    ? 'Memproses...'
+                    : 'Verifying...'
+                  : isSetupMode
+                  ? language === 'id'
+                    ? 'Simpan PIN & Masuk Penjual'
+                    : 'Save PIN & Enter Seller POV'
+                  : language === 'id'
+                  ? 'Buka Dasbor Penjual'
+                  : 'Unlock Seller Dashboard'}
+              </button>
+
+              {!isSetupMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowOwnerReset(true);
+                    setErrorMsg('');
+                  }}
+                  className="w-full py-2 text-xs font-semibold text-[#6B2D33] dark:text-[#D9B282] hover:underline underline-offset-4 text-center"
+                >
+                  {language === 'id'
+                    ? 'Lupa PIN atau belum pernah atur PIN? Atur via Google Owner'
+                    : 'Forgot PIN or never set one? Reset via Owner Google'}
+                </button>
+              )}
+            </form>
+          ) : (
+            <form onSubmit={handleOwnerReset} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#4D1B20] dark:text-[#DECBC0]">
+                  {language === 'id' ? 'PIN Penjual Baru (4–32 karakter)' : 'New Seller PIN (4–32 chars)'}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPinText ? 'text' : 'password'}
+                    inputMode="text"
+                    autoComplete="off"
+                    value={resetPinInput}
+                    onChange={(e) => setResetPinInput(e.target.value)}
+                    placeholder="••••"
+                    required
+                    className="w-full px-10 py-3 rounded-xl bg-white dark:bg-[#15090B] border border-[#DAC2B3] dark:border-[#461D22] text-center font-mono text-base tracking-[0.18em]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPinText((v) => !v)}
+                    aria-label={showPinText ? 'Sembunyikan PIN' : 'Tampilkan PIN'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7D585B] hover:text-[#4D1B20] dark:text-[#DECBC0]"
+                  >
+                    {showPinText ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#4D1B20] dark:text-[#DECBC0]">
+                  {language === 'id' ? 'Ulangi PIN Baru' : 'Confirm New PIN'}
+                </label>
+                <input
+                  type={showPinText ? 'text' : 'password'}
+                  inputMode="text"
+                  autoComplete="off"
+                  value={resetConfirmInput}
+                  onChange={(e) => setResetConfirmInput(e.target.value)}
+                  placeholder="••••"
+                  required
+                  className="w-full px-4 py-3 rounded-xl bg-white dark:bg-[#15090B] border border-[#DAC2B3] dark:border-[#461D22] text-center font-mono text-base tracking-[0.18em]"
+                />
+              </div>
+
+              {resetMsg && (
+                <p className="text-xs font-semibold text-[#B94A3E] bg-[#B94A3E]/10 px-3 py-2 rounded-lg text-center">
+                  {resetMsg}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={resetSubmitting}
+                className="w-full py-3 rounded-xl bg-[#4D1B20] hover:bg-[#65242B] text-white dark:bg-[#D9B282] dark:text-[#1F0B0D] text-sm font-semibold transition-colors disabled:opacity-50"
+              >
+                {resetSubmitting
+                  ? language === 'id'
+                    ? 'Memverifikasi Google Owner...'
+                    : 'Verifying Owner Google...'
+                  : language === 'id'
+                  ? 'Verifikasi Google Owner & Simpan PIN'
+                  : 'Verify Owner Google & Save PIN'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowOwnerReset(false);
+                  setResetMsg('');
+                }}
+                className="w-full py-2 text-xs text-[#6B4649] dark:text-[#DECBC0] hover:underline underline-offset-4 text-center"
+              >
+                {language === 'id' ? 'Kembali ke input PIN biasa' : 'Back to PIN entry'}
+              </button>
+            </form>
+          )}
+
+          <div className="pt-2 border-t border-[#DAC2B3] dark:border-[#461D22] flex items-center justify-between text-xs">
+            <button
+              onClick={() => setPovMode('buyer')}
+              className="text-[#6B4649] dark:text-[#DECBC0] hover:underline underline-offset-4"
+            >
+              ← {language === 'id' ? 'Kembali ke POV Pembeli' : 'Back to Buyer POV'}
+            </button>
+            <span className="text-[11px] text-[#7D585B] dark:text-[#BFA498]">
+              AFTER HOUR Security
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Step 2: PIN unlocked -> Require Cloud Admin link before showing live order queue (unless offline preview chosen)
+  const handleCopyUid = () => {
+    if (!firebaseUser?.uid) return;
+    void navigator.clipboard.writeText(firebaseUser.uid);
+    setCopiedUid(true);
+    setTimeout(() => setCopiedUid(false), 2000);
+  };
+
+  const handleGoogleConnect = async () => {
+    setGoogleAuthError('');
+    setGoogleAuthLoading(true);
+    const res = await signInSellerGoogle();
+    setGoogleAuthLoading(false);
+    if (!res.ok) {
+      setGoogleAuthError(
+        res.error ||
+          (language === 'id'
+            ? 'Login Google gagal atau popup diblokir browser.'
+            : 'Google sign-in failed or popup was blocked by your browser.')
+      );
+    }
+  };
+
+  if (!isCloudAdmin && !allowOfflinePreview) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-12">
+        <div className="rounded-3xl bg-[#F4EAE1] dark:bg-[#211013] border border-[#DAC2B3] dark:border-[#461D22] p-7 shadow-lg space-y-5">
+          <div className="text-center space-y-2">
+            <div className="w-12 h-12 rounded-2xl bg-[#8C4A19] text-white flex items-center justify-center mx-auto">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <h2 className="font-display text-2xl font-semibold text-[#2A1215] dark:text-[#FAF4EE]">
+              {language === 'id'
+                ? 'Langkah 2: Aktifkan Sinkronisasi Online'
+                : 'Step 2: Activate Online Order Sync'}
+            </h2>
+            <p className="text-xs text-[#6B4649] dark:text-[#DECBC0] leading-relaxed">
+              {language === 'id'
+                ? `PIN sudah benar! Namun pesanan dari HP pembeli hanya masuk ke laptop ini setelah perangkat ini terhubung dengan akun Google Owner (${OWNER_ADMIN_EMAIL}) atau staf terdaftar.`
+                : `Your PIN is unlocked! To receive real-time orders from buyer phones, connect this device to Owner Google (${OWNER_ADMIN_EMAIL}) or approved staff.`}
+            </p>
+          </div>
+
+          {firebaseUser && (
+            <div className="rounded-xl bg-white/80 dark:bg-[#15090B] border border-[#DAC2B3] dark:border-[#461D22] p-3.5 text-xs space-y-2">
+              <p className="text-[#6B4423] dark:text-[#DECBC0]">
+                {language === 'id'
+                  ? `Saat ini login sebagai ${firebaseUser.email}, bukan akun Owner/staf terdaftar.`
+                  : `Currently signed in as ${firebaseUser.email}, which is not approved as Owner/staff.`}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[11px] bg-black/5 dark:bg-white/10 px-2 py-0.5 rounded">
+                  UID: {firebaseUser.uid}
+                </span>
+                <button
+                  onClick={handleCopyUid}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold underline underline-offset-2"
+                >
+                  {copiedUid ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedUid ? 'UID Tersalin' : 'Salin UID ke Owner'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {(googleAuthError || cloudSyncError) && (
+            <p className="text-xs font-semibold text-[#B94A3E] bg-[#B94A3E]/10 px-3 py-2.5 rounded-lg text-center">
+              {googleAuthError || cloudSyncError}
+            </p>
+          )}
+
+          <div className="space-y-2.5">
+            {!firebaseUser ? (
+              <button
+                onClick={() => void handleGoogleConnect()}
+                disabled={googleAuthLoading}
+                className="w-full py-3 rounded-xl bg-[#4D1B20] hover:bg-[#65242B] text-white dark:bg-[#D9B282] dark:text-[#1F0B0D] text-sm font-semibold transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2"
+              >
+                <UserCheck className="w-4 h-4" />
+                <span>
+                  {googleAuthLoading
+                    ? language === 'id'
+                      ? 'Menghubungkan Google...'
+                      : 'Connecting Google...'
+                    : language === 'id'
+                    ? 'Hubungkan Akun Google Owner / Admin'
+                    : 'Connect Owner / Admin Google'}
+                </span>
+              </button>
+            ) : (
+              <button
+                onClick={() => void signOutSellerGoogle()}
+                className="w-full py-3 rounded-xl bg-[#4D1B20] hover:bg-[#65242B] text-white dark:bg-[#D9B282] dark:text-[#1F0B0D] text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2"
+              >
+                <UserCheck className="w-4 h-4" />
+                <span>{language === 'id' ? 'Ganti ke Akun Google Owner' : 'Switch to Owner Google Account'}</span>
+              </button>
+            )}
+
+            <button
+              onClick={() => setAllowOfflinePreview(true)}
+              className="w-full py-2.5 rounded-xl border border-[#DAC2B3] dark:border-[#461D22] text-xs font-semibold text-[#6B4649] dark:text-[#DECBC0] hover:bg-black/5 dark:hover:bg-white/5"
+            >
+              {language === 'id'
+                ? 'Masuk Mode Offline Sementara (Pesanan HP tidak tampil)'
+                : 'Enter Temporary Offline Mode (Phone orders hidden)'}
+            </button>
+          </div>
+
+          <div className="pt-2 border-t border-[#DAC2B3] dark:border-[#461D22] flex items-center justify-between text-xs">
+            <button
+              onClick={() => setPovMode('buyer')}
+              className="text-[#6B4649] dark:text-[#DECBC0] hover:underline underline-offset-4"
+            >
+              ← {language === 'id' ? 'Kembali ke POV Pembeli' : 'Back to Buyer POV'}
+            </button>
+            <button
+              onClick={lockSellerPov}
+              className="text-[#7C2D36] dark:text-[#D9B282] hover:underline underline-offset-4"
+            >
+              {language === 'id' ? 'Kunci PIN' : 'Lock PIN'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Real-time Cloud Admin Banner */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-2">
+        <div
+          className={`rounded-2xl border p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+            isCloudAdmin
+              ? 'bg-[#EAF3EC] dark:bg-[#17281C] border-[#B6D4BE] dark:border-[#2F533A]'
+              : 'bg-[#FFF5E8] dark:bg-[#2B1713] border-[#E8CAA4] dark:border-[#5C3626]'
+          }`}
+        >
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-xs font-semibold">
+              {isCloudAdmin ? (
+                <>
+                  <Wifi className="w-4 h-4 text-[#1E6B43] dark:text-[#7CE0A8]" />
+                  <span className="text-[#1E6B43] dark:text-[#7CE0A8]">
+                    {language === 'id'
+                      ? 'Sinkronisasi Cloud Real-Time Aktif Antar Perangkat'
+                      : 'Real-Time Cross-Device Cloud Sync Active'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="w-4 h-4 text-[#8C4A19] dark:text-[#E5B883]" />
+                  <span className="text-[#8C4A19] dark:text-[#E5B883]">
+                    {language === 'id'
+                      ? 'Mode Offline — Hubungkan Akun Google Admin untuk Menerima Pesanan dari HP Pembeli'
+                      : 'Offline Mode — Connect Google Admin to Receive Live Orders from Buyer Phones'}
+                  </span>
+                </>
+              )}
+            </div>
+
+            {isCloudAdmin ? (
+              <p className="text-xs text-[#375943] dark:text-[#B9D8C2]">
+                {language === 'id'
+                  ? `Terhubung sebagai ${firebaseUser?.email}. Pesanan baru dari HP pembeli otomatis muncul di sini secara real-time.`
+                  : `Connected as ${firebaseUser?.email}. New orders from buyer phones appear here live.`}
+              </p>
+            ) : firebaseUser ? (
+              <div className="text-xs text-[#6B4423] dark:text-[#DECBC0] space-y-1">
+                <p>
+                  {language === 'id'
+                    ? `Masuk sebagai ${firebaseUser.email}, namun akun ini belum terdaftar sebagai staf oleh Owner (${OWNER_ADMIN_EMAIL}).`
+                    : `Signed in as ${firebaseUser.email}, which is not yet approved by Owner (${OWNER_ADMIN_EMAIL}).`}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[11px] bg-black/5 dark:bg-white/10 px-2 py-0.5 rounded">
+                    UID: {firebaseUser.uid}
+                  </span>
+                  <button
+                    onClick={handleCopyUid}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold underline underline-offset-2"
+                  >
+                    {copiedUid ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedUid ? 'UID Tersalin' : 'Salin UID ke Owner'}</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-[#6B4423] dark:text-[#DECBC0]">
+                {language === 'id'
+                  ? `Masuk sekali dengan Google (${OWNER_ADMIN_EMAIL} atau staf terdaftar) agar database cloud menyinkronkan semua pesanan pembeli ke perangkat ini.`
+                  : `Sign in once with Google (${OWNER_ADMIN_EMAIL} or approved staff) to sync all incoming buyer orders to this device.`}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {!firebaseUser ? (
+              <button
+                onClick={() => void handleGoogleConnect()}
+                disabled={googleAuthLoading}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4D1B20] hover:bg-[#65242B] text-white text-xs font-semibold transition-colors disabled:opacity-50"
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>
+                  {googleAuthLoading
+                    ? language === 'id'
+                      ? 'Menghubungkan...'
+                      : 'Connecting...'
+                    : language === 'id'
+                    ? 'Hubungkan Google Admin'
+                    : 'Connect Google Admin'}
+                </span>
+              </button>
+            ) : (
+              <button
+                onClick={() => void signOutSellerGoogle()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-current/25 text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#1E6B43] dark:text-[#7CE0A8]" />
+                <span>{language === 'id' ? 'Ganti Akun Google' : 'Switch Google'}</span>
+              </button>
+            )}
+
+            <button
+              onClick={lockSellerPov}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#2A1215]/10 dark:bg-white/10 text-xs font-semibold hover:bg-[#2A1215]/20"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>{language === 'id' ? 'Kunci PIN' : 'Lock PIN'}</span>
+            </button>
+          </div>
+        </div>
+
+        {(googleAuthError || cloudSyncError) && (
+          <div className="rounded-xl bg-[#B94A3E]/10 border border-[#B94A3E]/30 px-4 py-2.5 text-xs font-semibold text-[#B94A3E]">
+            {googleAuthError || cloudSyncError}
+          </div>
+        )}
+      </div>
+
+      {children}
+    </div>
+  );
+};
