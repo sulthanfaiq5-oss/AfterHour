@@ -750,6 +750,11 @@ export const AdminOperationsPage: React.FC = () => {
               </div>
               {isOwnerUser ? (
                 <>
+                  <p className="text-[11px] text-[#7A685C] leading-relaxed">
+                    {language === 'id'
+                      ? 'Masukkan UID akun Google staf atau akun Email/Password penjual dari Firebase Console (Authentication → Users).'
+                      : 'Enter the UID of a staff Google account or a seller Email/Password user from Firebase Console (Authentication → Users).'}
+                  </p>
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
@@ -770,7 +775,7 @@ export const AdminOperationsPage: React.FC = () => {
                       required
                       value={staffUid}
                       onChange={(e) => setStaffUid(e.target.value)}
-                      placeholder="UID Google Staf"
+                      placeholder="UID Akun Staf"
                       className="px-2.5 py-2 rounded-lg bg-white dark:bg-[#1D1612] border border-[#D8CBB8] dark:border-[#382B23]"
                     />
                     <input

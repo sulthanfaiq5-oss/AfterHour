@@ -66,6 +66,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   updateDoc,
@@ -173,6 +174,10 @@ interface StoreContextValue {
   unlockWithOwnerGoogle: () => Promise<{ ok: boolean; error?: string }>;
   changeSellerPin: (currentPin: string, newPin: string) => Promise<{ ok: boolean; error?: string }>;
   lockSellerPov: () => void;
+  signInSellerPassword: (
+    email: string,
+    password: string
+  ) => Promise<{ ok: boolean; error?: string; needsOwnerApproval?: boolean; uid?: string }>;
   signInSellerGoogle: () => Promise<{ ok: boolean; error?: string }>;
   signOutSellerGoogle: () => Promise<void>;
   authorizedAdmins: AuthorizedAdminDoc[];
@@ -383,7 +388,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const isOwnerUser = Boolean(
     firebaseUser?.emailVerified && firebaseUser.email === OWNER_ADMIN_EMAIL
   );
-  const isCloudAdmin = isOwnerUser || Boolean(firebaseUser?.emailVerified && isAdminListed);
+  const isCloudAdmin = isOwnerUser || Boolean(firebaseUser && isAdminListed);
 
   const parseJsonResponse = async <T,>(res: Response): Promise<T | null> => {
     const contentType = res.headers.get('content-type') || '';
@@ -441,7 +446,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
-      if (user && user.emailVerified && user.email !== OWNER_ADMIN_EMAIL) {
+      if (user && user.email !== OWNER_ADMIN_EMAIL) {
         try {
           const snap = await getDoc(doc(db, 'admins', user.uid));
           setIsAdminListed(snap.exists());
@@ -620,6 +625,100 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setSellerPinStatus((prev) => ({ ...prev, pinUnlocked: false }));
   };
 
+  const signInSellerPassword = async (email: string, password: string) => {
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      return {
+        ok: false,
+        error:
+          language === 'id'
+            ? 'Masukkan email akun penjual yang valid.'
+            : 'Please enter a valid seller email address.',
+      };
+    }
+    if (!password) {
+      return {
+        ok: false,
+        error: language === 'id' ? 'Password penjual wajib diisi.' : 'Seller password is required.',
+      };
+    }
+    try {
+      const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+      try {
+        localStorage.setItem('after_hour_seller_email', cleanEmail);
+      } catch {
+        // ignore storage errors
+      }
+      let approved = Boolean(
+        cred.user.emailVerified && cred.user.email === OWNER_ADMIN_EMAIL
+      );
+      if (!approved) {
+        try {
+          const snap = await getDoc(doc(db, 'admins', cred.user.uid));
+          approved = snap.exists();
+        } catch {
+          approved = false;
+        }
+      }
+      setIsAdminListed(approved && cred.user.email !== OWNER_ADMIN_EMAIL);
+      setSellerPinStatus((prev) => ({
+        ...prev,
+        loading: false,
+        pinUnlocked: true,
+      }));
+      setCloudSyncError('');
+      return {
+        ok: true,
+        needsOwnerApproval: !approved,
+        uid: cred.user.uid,
+      };
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      if (code === 'auth/operation-not-allowed') {
+        return {
+          ok: false,
+          error:
+            language === 'id'
+              ? 'Login Email/Password belum diaktifkan di Firebase Console (Authentication → Sign-in method → Email/Password).'
+              : 'Email/Password sign-in is not enabled yet in Firebase Console (Authentication → Sign-in method → Email/Password).',
+        };
+      }
+      if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found'
+      ) {
+        return {
+          ok: false,
+          error:
+            language === 'id'
+              ? 'Email atau password penjual salah. Pastikan akun sudah dibuat di Firebase Console (Authentication → Users).'
+              : 'Incorrect seller email or password. Make sure the user exists in Firebase Console (Authentication → Users).',
+        };
+      }
+      if (code === 'auth/invalid-email') {
+        return {
+          ok: false,
+          error: language === 'id' ? 'Format email tidak valid.' : 'Invalid email format.',
+        };
+      }
+      if (code === 'auth/too-many-requests') {
+        return {
+          ok: false,
+          error:
+            language === 'id'
+              ? 'Terlalu banyak percobaan login gagal. Tunggu sebentar lalu coba lagi.'
+              : 'Too many failed attempts. Please wait a moment and try again.',
+        };
+      }
+      const msg = err instanceof Error ? err.message : 'Login Email/Password gagal.';
+      return { ok: false, error: msg };
+    }
+  };
+
   const signInSellerGoogle = async () => {
     try {
       const cred = await signInWithPopup(auth, googleProvider);
@@ -655,7 +754,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return { ok: false, error: 'Format UID staf tidak valid.' };
     }
     if (cleanEmail.length < 3 || !cleanEmail.includes('@')) {
-      return { ok: false, error: 'Masukkan email Google staf yang valid.' };
+      return { ok: false, error: 'Masukkan email staf yang valid.' };
     }
     try {
       await setDoc(doc(db, 'admins', cleanUid), {
@@ -1918,6 +2017,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         unlockWithOwnerGoogle,
         changeSellerPin,
         lockSellerPov,
+        signInSellerPassword,
         signInSellerGoogle,
         signOutSellerGoogle,
         authorizedAdmins,

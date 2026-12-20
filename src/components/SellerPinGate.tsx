@@ -8,12 +8,15 @@ import {
   KeyRound,
   Lock,
   LogOut,
+  Mail,
   ShieldCheck,
   UserCheck,
   Wifi,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { OWNER_ADMIN_EMAIL } from '../firebase';
+
+const STORAGE_SELLER_EMAIL_KEY = 'after_hour_seller_email';
 
 export const SellerPinGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const {
@@ -28,9 +31,21 @@ export const SellerPinGate: React.FC<{ children: React.ReactNode }> = ({ childre
     firebaseUser,
     isCloudAdmin,
     cloudSyncError,
+    signInSellerPassword,
     signInSellerGoogle,
     signOutSellerGoogle,
   } = useStore();
+
+  const [loginTab, setLoginTab] = useState<'password' | 'pin'>('password');
+  const [sellerEmail, setSellerEmail] = useState(() => {
+    try {
+      return localStorage.getItem(STORAGE_SELLER_EMAIL_KEY) || 'seller@afterhour.id';
+    } catch {
+      return 'seller@afterhour.id';
+    }
+  });
+  const [sellerPassword, setSellerPassword] = useState('');
+  const [showPasswordText, setShowPasswordText] = useState(false);
 
   const [pinInput, setPinInput] = useState('');
   const [confirmPinInput, setConfirmPinInput] = useState('');
@@ -130,23 +145,38 @@ export const SellerPinGate: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     };
 
+    const handlePasswordLogin = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setErrorMsg('');
+      setSubmitting(true);
+      const res = await signInSellerPassword(sellerEmail, sellerPassword);
+      setSubmitting(false);
+      if (!res.ok) {
+        setErrorMsg(res.error || 'Gagal masuk dengan email & password.');
+      } else {
+        setSellerPassword('');
+      }
+    };
+
     return (
       <div className="max-w-md mx-auto px-4 py-14">
-        <div className="rounded-3xl bg-[#F4EAE1] dark:bg-[#211013] border border-[#DAC2B3] dark:border-[#461D22] p-7 shadow-lg space-y-6">
+        <div className="rounded-3xl bg-[#F4EAE1] dark:bg-[#211013] border border-[#DAC2B3] dark:border-[#461D22] p-7 shadow-lg space-y-5">
           <div className="text-center space-y-2">
             <div className="w-12 h-12 rounded-2xl bg-[#4D1B20] text-[#D9B282] flex items-center justify-center mx-auto">
-              {isSetupMode || showOwnerReset ? (
+              {showOwnerReset || (loginTab === 'pin' && isSetupMode) ? (
                 <KeyRound className="w-6 h-6" />
+              ) : loginTab === 'password' ? (
+                <Mail className="w-6 h-6" />
               ) : (
                 <Lock className="w-6 h-6" />
               )}
             </div>
             <h1 className="font-display text-2xl font-semibold text-[#2A1215] dark:text-[#FAF4EE]">
-              {isSetupMode
+              {loginTab === 'pin' && isSetupMode
                 ? language === 'id'
                   ? 'Buat PIN Khusus Penjual'
                   : 'Create Seller Access PIN'
-                : showOwnerReset
+                : loginTab === 'pin' && showOwnerReset
                 ? language === 'id'
                   ? 'Atur PIN Baru via Google Owner'
                   : 'Reset PIN via Owner Google'
@@ -155,7 +185,11 @@ export const SellerPinGate: React.FC<{ children: React.ReactNode }> = ({ childre
                 : 'Seller POV Locked'}
             </h1>
             <p className="text-xs text-[#6B4649] dark:text-[#DECBC0] leading-relaxed">
-              {isSetupMode
+              {loginTab === 'password'
+                ? language === 'id'
+                  ? 'Masuk dari HP atau laptop mana saja menggunakan Email & Password penjual (tanpa perlu akun Google).'
+                  : 'Sign in from any phone or laptop using Seller Email & Password (no Google account needed).'
+                : isSetupMode
                 ? language === 'id'
                   ? 'Atur PIN khusus (4–32 digit/karakter) agar hanya kasir & pemilik AFTER HOUR yang bisa membuka pesanan masuk, mengubah harga, dan mengelola kas.'
                   : 'Set a private PIN (4–32 digits/chars) so only AFTER HOUR staff & owners can view incoming orders, update prices, and manage cash.'
@@ -169,7 +203,128 @@ export const SellerPinGate: React.FC<{ children: React.ReactNode }> = ({ childre
             </p>
           </div>
 
-          {!showOwnerReset || isSetupMode ? (
+          {!showOwnerReset && (
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#EADCCE] dark:bg-[#15090B]">
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginTab('password');
+                  setErrorMsg('');
+                }}
+                className={`py-2 rounded-lg text-xs font-semibold transition-colors ${
+                  loginTab === 'password'
+                    ? 'bg-[#4D1B20] text-white dark:bg-[#D9B282] dark:text-[#1F0B0D]'
+                    : 'text-[#6B4649] dark:text-[#DECBC0] hover:bg-black/5 dark:hover:bg-white/5'
+                }`}
+              >
+                {language === 'id' ? 'Email & Password' : 'Email & Password'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginTab('pin');
+                  setErrorMsg('');
+                }}
+                className={`py-2 rounded-lg text-xs font-semibold transition-colors ${
+                  loginTab === 'pin'
+                    ? 'bg-[#4D1B20] text-white dark:bg-[#D9B282] dark:text-[#1F0B0D]'
+                    : 'text-[#6B4649] dark:text-[#DECBC0] hover:bg-black/5 dark:hover:bg-white/5'
+                }`}
+              >
+                {language === 'id' ? 'PIN Server' : 'Server PIN'}
+              </button>
+            </div>
+          )}
+
+          {loginTab === 'password' ? (
+            <form onSubmit={handlePasswordLogin} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#4D1B20] dark:text-[#DECBC0]">
+                  {language === 'id' ? 'Email Penjual' : 'Seller Email'}
+                </label>
+                <input
+                  type="email"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  value={sellerEmail}
+                  onChange={(e) => setSellerEmail(e.target.value)}
+                  placeholder="seller@afterhour.id"
+                  required
+                  className="w-full px-3.5 py-3 rounded-xl bg-white dark:bg-[#15090B] border border-[#DAC2B3] dark:border-[#461D22] text-sm"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#4D1B20] dark:text-[#DECBC0]">
+                  {language === 'id' ? 'Password Penjual' : 'Seller Password'}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPasswordText ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    value={sellerPassword}
+                    onChange={(e) => setSellerPassword(e.target.value)}
+                    placeholder="••••••••"
+                    required
+                    className="w-full pl-3.5 pr-10 py-3 rounded-xl bg-white dark:bg-[#15090B] border border-[#DAC2B3] dark:border-[#461D22] text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPasswordText((v) => !v)}
+                    aria-label={showPasswordText ? 'Sembunyikan Password' : 'Tampilkan Password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7D585B] hover:text-[#4D1B20] dark:text-[#DECBC0]"
+                  >
+                    {showPasswordText ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {errorMsg && (
+                <p className="text-xs font-semibold text-[#B94A3E] bg-[#B94A3E]/10 px-3 py-2 rounded-lg text-center leading-relaxed">
+                  {errorMsg}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full py-3 rounded-xl bg-[#4D1B20] hover:bg-[#65242B] text-white dark:bg-[#D9B282] dark:text-[#1F0B0D] text-sm font-semibold transition-colors disabled:opacity-50"
+              >
+                {submitting
+                  ? language === 'id'
+                    ? 'Memverifikasi...'
+                    : 'Signing in...'
+                  : language === 'id'
+                  ? 'Masuk POV Penjual'
+                  : 'Sign In to Seller POV'}
+              </button>
+
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={async () => {
+                  setErrorMsg('');
+                  setSubmitting(true);
+                  const res = await unlockWithOwnerGoogle();
+                  setSubmitting(false);
+                  if (!res.ok) setErrorMsg(res.error || 'Gagal masuk dengan Google Owner.');
+                }}
+                className="w-full py-2.5 px-3 rounded-xl border border-[#DAC2B3] dark:border-[#461D22] hover:bg-black/5 dark:hover:bg-white/5 text-xs font-semibold text-[#4D1B20] dark:text-[#FAF4EE] inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>
+                  {language === 'id'
+                    ? 'Atau Masuk Langsung via Google Owner'
+                    : 'Or Sign In Directly with Owner Google'}
+                </span>
+              </button>
+            </form>
+          ) : !showOwnerReset || isSetupMode ? (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-[#4D1B20] dark:text-[#DECBC0]">
@@ -401,6 +556,19 @@ export const SellerPinGate: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  const handleStep2PasswordLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGoogleAuthError('');
+    setGoogleAuthLoading(true);
+    const res = await signInSellerPassword(sellerEmail, sellerPassword);
+    setGoogleAuthLoading(false);
+    if (!res.ok) {
+      setGoogleAuthError(res.error || 'Login Email/Password gagal.');
+    } else {
+      setSellerPassword('');
+    }
+  };
+
   if (!isCloudAdmin && !allowOfflinePreview) {
     return (
       <div className="max-w-lg mx-auto px-4 py-12">
@@ -410,14 +578,22 @@ export const SellerPinGate: React.FC<{ children: React.ReactNode }> = ({ childre
               <ShieldCheck className="w-6 h-6" />
             </div>
             <h2 className="font-display text-2xl font-semibold text-[#2A1215] dark:text-[#FAF4EE]">
-              {language === 'id'
+              {firebaseUser
+                ? language === 'id'
+                  ? 'Menunggu Persetujuan Owner'
+                  : 'Pending Owner Approval'
+                : language === 'id'
                 ? 'Langkah 2: Aktifkan Sinkronisasi Online'
                 : 'Step 2: Activate Online Order Sync'}
             </h2>
             <p className="text-xs text-[#6B4649] dark:text-[#DECBC0] leading-relaxed">
-              {language === 'id'
-                ? `PIN sudah benar! Namun pesanan dari HP pembeli hanya masuk ke laptop ini setelah perangkat ini terhubung dengan akun Google Owner (${OWNER_ADMIN_EMAIL}) atau staf terdaftar.`
-                : `Your PIN is unlocked! To receive real-time orders from buyer phones, connect this device to Owner Google (${OWNER_ADMIN_EMAIL}) or approved staff.`}
+              {firebaseUser
+                ? language === 'id'
+                  ? `Akun ${firebaseUser.email} sudah berhasil login, namun UID-nya belum didaftarkan oleh Owner (${OWNER_ADMIN_EMAIL}) di Admin & Operasi → Akses Perangkat Staf Tambahan.`
+                  : `Signed in as ${firebaseUser.email}, but its UID must be approved once by Owner (${OWNER_ADMIN_EMAIL}) under Admin & Operations → Additional Staff Device Access.`
+                : language === 'id'
+                ? `Masuk menggunakan Email & Password penjual yang terdaftar atau akun Google Owner (${OWNER_ADMIN_EMAIL}) untuk menerima pesanan real-time.`
+                : `Sign in with an approved Seller Email & Password or Owner Google (${OWNER_ADMIN_EMAIL}) to receive live orders.`}
             </p>
           </div>
 
@@ -425,11 +601,11 @@ export const SellerPinGate: React.FC<{ children: React.ReactNode }> = ({ childre
             <div className="rounded-xl bg-white/80 dark:bg-[#15090B] border border-[#DAC2B3] dark:border-[#461D22] p-3.5 text-xs space-y-2">
               <p className="text-[#6B4423] dark:text-[#DECBC0]">
                 {language === 'id'
-                  ? `Saat ini login sebagai ${firebaseUser.email}, bukan akun Owner/staf terdaftar.`
-                  : `Currently signed in as ${firebaseUser.email}, which is not approved as Owner/staff.`}
+                  ? `Salin UID di bawah lalu daftarkan sekali dari akun Owner:`
+                  : `Copy the UID below and approve it once from the Owner account:`}
               </p>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-[11px] bg-black/5 dark:bg-white/10 px-2 py-0.5 rounded">
+                <span className="font-mono text-[11px] bg-black/5 dark:bg-white/10 px-2 py-0.5 rounded break-all">
                   UID: {firebaseUser.uid}
                 </span>
                 <button
@@ -449,31 +625,74 @@ export const SellerPinGate: React.FC<{ children: React.ReactNode }> = ({ childre
             </p>
           )}
 
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             {!firebaseUser ? (
-              <button
-                onClick={() => void handleGoogleConnect()}
-                disabled={googleAuthLoading}
-                className="w-full py-3 rounded-xl bg-[#4D1B20] hover:bg-[#65242B] text-white dark:bg-[#D9B282] dark:text-[#1F0B0D] text-sm font-semibold transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2"
-              >
-                <UserCheck className="w-4 h-4" />
-                <span>
-                  {googleAuthLoading
-                    ? language === 'id'
-                      ? 'Menghubungkan Google...'
-                      : 'Connecting Google...'
-                    : language === 'id'
-                    ? 'Hubungkan Akun Google Owner / Admin'
-                    : 'Connect Owner / Admin Google'}
-                </span>
-              </button>
+              <>
+                <form onSubmit={handleStep2PasswordLogin} className="space-y-2.5">
+                  <input
+                    type="email"
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    value={sellerEmail}
+                    onChange={(e) => setSellerEmail(e.target.value)}
+                    placeholder="seller@afterhour.id"
+                    required
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#15090B] border border-[#DAC2B3] dark:border-[#461D22] text-xs"
+                  />
+                  <div className="relative">
+                    <input
+                      type={showPasswordText ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      value={sellerPassword}
+                      onChange={(e) => setSellerPassword(e.target.value)}
+                      placeholder={language === 'id' ? 'Password Penjual' : 'Seller Password'}
+                      required
+                      className="w-full pl-3.5 pr-9 py-2.5 rounded-xl bg-white dark:bg-[#15090B] border border-[#DAC2B3] dark:border-[#461D22] text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPasswordText((v) => !v)}
+                      aria-label={showPasswordText ? 'Sembunyikan Password' : 'Tampilkan Password'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7D585B] dark:text-[#DECBC0]"
+                    >
+                      {showPasswordText ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={googleAuthLoading}
+                    className="w-full py-2.5 rounded-xl bg-[#4D1B20] hover:bg-[#65242B] text-white dark:bg-[#D9B282] dark:text-[#1F0B0D] text-xs font-semibold transition-colors disabled:opacity-50"
+                  >
+                    {googleAuthLoading
+                      ? language === 'id'
+                        ? 'Memverifikasi...'
+                        : 'Signing in...'
+                      : language === 'id'
+                      ? 'Masuk dengan Email & Password'
+                      : 'Sign In with Email & Password'}
+                  </button>
+                </form>
+
+                <button
+                  onClick={() => void handleGoogleConnect()}
+                  disabled={googleAuthLoading}
+                  className="w-full py-2.5 rounded-xl border border-[#DAC2B3] dark:border-[#461D22] hover:bg-black/5 dark:hover:bg-white/5 text-[#4D1B20] dark:text-[#FAF4EE] text-xs font-semibold transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2"
+                >
+                  <UserCheck className="w-4 h-4" />
+                  <span>
+                    {language === 'id'
+                      ? 'Atau Hubungkan Akun Google Owner'
+                      : 'Or Connect Owner Google Account'}
+                  </span>
+                </button>
+              </>
             ) : (
               <button
                 onClick={() => void signOutSellerGoogle()}
                 className="w-full py-3 rounded-xl bg-[#4D1B20] hover:bg-[#65242B] text-white dark:bg-[#D9B282] dark:text-[#1F0B0D] text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2"
               >
                 <UserCheck className="w-4 h-4" />
-                <span>{language === 'id' ? 'Ganti ke Akun Google Owner' : 'Switch to Owner Google Account'}</span>
+                <span>{language === 'id' ? 'Keluar / Ganti Akun' : 'Sign Out / Switch Account'}</span>
               </button>
             )}
 
