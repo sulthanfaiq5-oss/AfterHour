@@ -115,6 +115,7 @@ export const MoodMakerPage: React.FC = () => {
 
       const res = await fetch('/api/mood-maker', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
@@ -122,13 +123,22 @@ export const MoodMakerPage: React.FC = () => {
       const contentType = res.headers.get('content-type') || '';
       const isJson = contentType.includes('application/json');
 
+      if (res.redirected && res.url.includes('cookie_check')) {
+        runLocalMatcher(
+          language === 'id'
+            ? 'Sesi cookie browser belum terverifikasi untuk memanggil server AI (coba muat ulang halaman atau buka di tab baru dengan cookie aktif). Sementara itu, menampilkan hasil Pencocok Menu Lokal.'
+            : 'Browser session cookies are not yet verified for the AI server (try refreshing or opening in a new tab with cookies enabled). Showing Local Menu Matcher results for now.'
+        );
+        return;
+      }
+
       // Published static hosts return index.html (text/html) for /api/* routes —
       // show Local Menu Matcher immediately with an honest non-AI notice.
       if (!isJson || res.status === 404) {
         runLocalMatcher(
           language === 'id'
-            ? `Endpoint AI tidak aktif di alamat ini (HTTP ${res.status}, bukan JSON). Menampilkan hasil Pencocok Menu Lokal (tanpa AI).`
-            : `AI endpoint is not active at this URL (HTTP ${res.status}, non-JSON). Showing Local Menu Matcher results (non-AI).`
+            ? 'Server AI tidak aktif di link ini (biasanya karena mode publish statis tanpa backend). Menampilkan hasil Pencocok Menu Lokal (tanpa AI).'
+            : 'AI server is not active at this URL (usually static publish without backend). Showing Local Menu Matcher results (non-AI).'
         );
         return;
       }

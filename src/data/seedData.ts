@@ -17,12 +17,16 @@ import {
 } from '../types';
 
 export const IMG = {
-  hero: '/src/assets/images/hero_kopi_ruang_1797258079423.jpg',
+  hero: '/src/assets/images/dago_hero_exterior_1797765299197.jpg',
   kopiSusu: '/src/assets/images/signature_kopi_susu_1797258079447.jpg',
   matchaChoco: '/src/assets/images/coffee_matcha_collection_1797258079445.jpg',
   bakery: '/src/assets/images/meal_bakery_croissant_1797258082058.jpg',
   ricePasta: '/src/assets/images/meal_rice_pasta_1797258080367.jpg',
-  coworking: '/src/assets/images/cafe_coworking_space_1797258081572.jpg',
+  coworking: '/src/assets/images/dago_wfc_terrace_1797765301961.jpg',
+  dagoExterior: '/src/assets/images/dago_hero_exterior_1797765299197.jpg',
+  dagoWfc: '/src/assets/images/dago_wfc_terrace_1797765301961.jpg',
+  dagoNongkrong: '/src/assets/images/dago_nongkrong_courtyard_1797765299122.jpg',
+  dagoNugas: '/src/assets/images/dago_nugas_corner_1797765302039.jpg',
   musangBarista: '/src/assets/images/slide_musang_barista_1797265707008.jpg',
   musangSeasonal: '/src/assets/images/slide_musang_seasonal_1797265707128.jpg',
   bottles1L: '/src/assets/images/slide_1l_bottles_spread_1797265707516.jpg',

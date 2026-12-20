@@ -394,6 +394,123 @@ export const HomePage: React.FC = () => {
         </div>
       </section>
 
+      {/* Section 4b: Dago, Bandung Semi-Outdoor Space Showcase */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 space-y-7">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="space-y-2 max-w-2xl">
+            <div className="text-xs font-semibold text-[#7C2D36] dark:text-[#D9B282]">
+              {language === 'id' ? 'DAGO ATAS · BANDUNG · SEMI-OUTDOOR' : 'DAGO HILLS · BANDUNG · SEMI-OUTDOOR'}
+            </div>
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#3A1519] dark:text-[#FAF4EE]">
+              {t.sections.spaceWork}
+            </h2>
+            <p className="text-sm sm:text-base text-[#6B4649] dark:text-[#DECBC0]">
+              {language === 'id'
+                ? 'Suasana sejuk khas Dago Bandung dengan konsep semi-outdoor terbuka ke hutan pinus—nyaman untuk nongkrong bareng teman, WFC produktif, maupun nugas santai.'
+                : 'Cool highland vibes inspired by Dago, Bandung—an airy semi-outdoor pavilion opening to pine trees, built for hanging out, focused WFC, and quiet study sessions.'}
+            </p>
+          </div>
+          <button
+            onClick={() => navigate('contact')}
+            className="inline-flex items-center gap-2 text-sm font-semibold text-[#5E2329] dark:text-[#D9B282] hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+          >
+            <span>{language === 'id' ? 'Reservasi Meja' : 'Reserve a Table'}</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <figure className="lg:col-span-7 group rounded-3xl overflow-hidden bg-[#F4EAE1] dark:bg-[#211013] border border-[#E5D3C7] dark:border-[#3A181D] flex flex-col">
+            <div className="aspect-[16/9] overflow-hidden bg-[#2D1418]">
+              <img
+                src={IMG.dagoExterior}
+                alt={language === 'id' ? 'Paviliun semi-outdoor AFTER HOUR di perbukitan pinus Dago Bandung' : 'AFTER HOUR semi-outdoor pavilion in Dago Bandung pine hills'}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-103"
+              />
+            </div>
+            <figcaption className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="font-semibold text-base text-[#2A1215] dark:text-[#FAF4EE]">
+                  {language === 'id' ? 'Dek Kayu Semi-Outdoor — Dago Atas' : 'Semi-Outdoor Timber Deck — Dago Hills'}
+                </h3>
+                <p className="text-xs text-[#6B4649] dark:text-[#DECBC0] mt-0.5">
+                  {language === 'id'
+                    ? 'Angin sejuk pegunungan, deretan pohon pinus, dan cahaya sore hangat untuk melepas penat.'
+                    : 'Crisp highland breeze, pine trees, and golden-hour warmth right off the deck.'}
+                </p>
+              </div>
+              <span className="text-xs font-mono text-[#7C2D36] dark:text-[#D9B282] whitespace-nowrap shrink-0">
+                07.00 – 22.00 WIB
+              </span>
+            </figcaption>
+          </figure>
+
+          <figure className="lg:col-span-5 group rounded-3xl overflow-hidden bg-[#F4EAE1] dark:bg-[#211013] border border-[#E5D3C7] dark:border-[#3A181D] flex flex-col">
+            <div className="aspect-[16/9] lg:aspect-auto lg:flex-1 min-h-[240px] overflow-hidden bg-[#2D1418]">
+              <img
+                src={IMG.dagoNongkrong}
+                alt={language === 'id' ? 'Area courtyard semi-outdoor untuk nongkrong sore dan malam di Dago Bandung' : 'Semi-outdoor courtyard hangout area at dusk in Dago Bandung'}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-103"
+              />
+            </div>
+            <figcaption className="p-5">
+              <h3 className="font-semibold text-base text-[#2A1215] dark:text-[#FAF4EE]">
+                {language === 'id' ? 'Courtyard Nongkrong Sore–Malam' : 'Twilight Courtyard Hangout'}
+              </h3>
+              <p className="text-xs text-[#6B4649] dark:text-[#DECBC0] mt-0.5">
+                {language === 'id'
+                  ? 'Lampu string hangat dan meja lesehan santai untuk ngobrol ramai-ramai sambil menikmati sharing platter.'
+                  : 'Warm string lights and relaxed garden seating made for catching up over coffee and platters.'}
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure className="lg:col-span-6 group rounded-3xl overflow-hidden bg-[#F4EAE1] dark:bg-[#211013] border border-[#E5D3C7] dark:border-[#3A181D] flex flex-col">
+            <div className="aspect-[16/9] overflow-hidden bg-[#2D1418]">
+              <img
+                src={IMG.dagoWfc}
+                alt={language === 'id' ? 'Teras kayu WFC dengan colokan dan pemandangan hutan pinus Dago Bandung' : 'WFC wooden terrace with power outlets overlooking Dago Bandung hills'}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-103"
+              />
+            </div>
+            <figcaption className="p-5">
+              <h3 className="font-semibold text-base text-[#2A1215] dark:text-[#FAF4EE]">
+                {language === 'id' ? 'Teras WFC Produktif' : 'Productive WFC Terrace'}
+              </h3>
+              <p className="text-xs text-[#6B4649] dark:text-[#DECBC0] mt-0.5">
+                {language === 'id'
+                  ? 'Meja kayu panjang dilengkapi stopkontak di setiap sisi, kursi empuk, dan pemandangan lembah hijau.'
+                  : 'Long teak communal table with built-in power outlets, cushioned seating, and lush valley views.'}
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure className="lg:col-span-6 group rounded-3xl overflow-hidden bg-[#F4EAE1] dark:bg-[#211013] border border-[#E5D3C7] dark:border-[#3A181D] flex flex-col">
+            <div className="aspect-[16/9] overflow-hidden bg-[#2D1418]">
+              <img
+                src={IMG.dagoNugas}
+                alt={language === 'id' ? 'Sudut nugas tenang menghadap taman berkabut Dago Bandung' : 'Quiet study corner opening to misty Dago Bandung garden'}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-103"
+              />
+            </div>
+            <figcaption className="p-5">
+              <h3 className="font-semibold text-base text-[#2A1215] dark:text-[#FAF4EE]">
+                {language === 'id' ? 'Sudut Nugas & Fokus' : 'Quiet Study & Focus Nook'}
+              </h3>
+              <p className="text-xs text-[#6B4649] dark:text-[#DECBC0] mt-0.5">
+                {language === 'id'
+                  ? 'Pintu kaca lipat menghadap taman pakis berkabut—suasana tenang untuk skripsi, coding, atau membaca.'
+                  : 'Folding glass doors opening straight to misty ferns—ideal for studying, coding, or deep reading.'}
+              </p>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
       {/* Customer Reviews (Demo Data) + Team Link */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">

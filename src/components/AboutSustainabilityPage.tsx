@@ -28,12 +28,50 @@ export const AboutSustainabilityPage: React.FC<{ mode: 'about' | 'sustainability
           <div className="lg:col-span-6 rounded-3xl overflow-hidden border border-[#E6D4C6] dark:border-[#3E1B20]">
             <img
               src={IMG.coworking}
-              alt="AFTER HOUR communal workspace"
+              alt="AFTER HOUR semi-outdoor WFC terrace in Dago, Bandung"
               referrerPolicy="no-referrer"
               className="w-full h-72 object-cover"
             />
           </div>
         </div>
+
+        {/* Galeri Suasana Dago, Bandung */}
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          {[
+            {
+              img: IMG.dagoExterior,
+              titleId: 'Paviliun Hutan Pinus — Dago Atas',
+              titleEn: 'Pine Hill Pavilion — Dago',
+            },
+            {
+              img: IMG.dagoNongkrong,
+              titleId: 'Courtyard Nongkrong Sore–Malam',
+              titleEn: 'Twilight Courtyard Hangout',
+            },
+            {
+              img: IMG.dagoNugas,
+              titleId: 'Sudut Nugas & WFC Tenang',
+              titleEn: 'Quiet Study & WFC Nook',
+            },
+          ].map((space) => (
+            <figure
+              key={space.img}
+              className="rounded-3xl overflow-hidden bg-[#F4EAE1] dark:bg-[#211013] border border-[#E6D4C6] dark:border-[#3E1B20]"
+            >
+              <div className="aspect-[4/3] overflow-hidden bg-[#2D1418]">
+                <img
+                  src={space.img}
+                  alt={language === 'id' ? space.titleId : space.titleEn}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <figcaption className="px-4 py-3 text-xs font-semibold text-[#2A1215] dark:text-[#FAF4EE]">
+                {language === 'id' ? space.titleId : space.titleEn}
+              </figcaption>
+            </figure>
+          ))}
+        </section>
 
         {/* Struktur Tim & Kepemimpinan AFTER HOUR */}
         <section className="space-y-6">

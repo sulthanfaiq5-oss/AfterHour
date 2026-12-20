@@ -457,7 +457,7 @@ ${JSON.stringify(
         interaction = await Promise.race([
           runInteraction(),
           new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('AI_TIMEOUT')), 15000)
+            setTimeout(() => reject(new Error('AI_TIMEOUT')), 18000)
           ),
         ]);
         break;

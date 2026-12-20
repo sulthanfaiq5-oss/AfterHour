@@ -65,8 +65,8 @@ export const ContactFaqPage: React.FC = () => {
         </h1>
         <p className="text-sm text-[#5A473D] dark:text-[#CFC3B6]">
           {language === 'id'
-            ? 'Jam operasional simulatif: Senin – Minggu, 07.00 – 22.00 WIB · Jl. Ruang Kreatif No. 18 (Simulasi).'
-            : 'Simulated hours: Mon – Sun, 07:00 – 22:00 WIB · Jl. Ruang Kreatif No. 18 (Simulated).'}
+            ? 'Jam operasional simulatif: Senin – Minggu, 07.00 – 22.00 WIB · Jl. Ir. H. Juanda (Dago Atas), Bandung (Simulasi).'
+            : 'Simulated hours: Mon – Sun, 07:00 – 22:00 WIB · Jl. Ir. H. Juanda (Dago Hills), Bandung (Simulated).'}
         </p>
       </div>
 
