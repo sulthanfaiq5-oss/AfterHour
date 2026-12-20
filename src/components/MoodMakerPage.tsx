@@ -21,10 +21,11 @@ export const MoodMakerPage: React.FC = () => {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [fallbackNotice, setFallbackNotice] = useState('');
   const [engineMode, setEngineMode] = useState<'ai' | 'rule-based' | null>(null);
   const [results, setResults] = useState<MoodResultItem[] | null>(null);
 
-  const runLocalMatcher = () => {
+  const buildLocalRecommendations = (): MoodResultItem[] => {
     const eligible = products.filter((item) => {
       if (!item.available || !item.isDrink) return false;
       if (item.price > budget) return false;
@@ -68,22 +69,26 @@ export const MoodMakerPage: React.FC = () => {
         ? 'dingin'
         : 'iced';
 
+    return top.map(({ item }) => ({
+      productId: item.id,
+      reason:
+        language === 'id'
+          ? `Cocok untuk suasana ${mood} dan aktivitas ${purpose}: menghadirkan karakter rasa ${flavorPref}${tempNote ? ` (${tempNote})` : ''} dalam batas budget ${formatIDR(budget)}.`
+          : `Matched for a ${mood} mood during ${purpose}: brings a ${flavorPref}${tempNote ? ` (${tempNote})` : ''} profile within your ${formatIDR(budget)} budget.`,
+    }));
+  };
+
+  const runLocalMatcher = (notice?: string) => {
     setError('');
+    setFallbackNotice(notice || '');
     setEngineMode('rule-based');
-    setResults(
-      top.map(({ item }) => ({
-        productId: item.id,
-        reason:
-          language === 'id'
-            ? `Cocok untuk suasana ${mood} dan aktivitas ${purpose}: menghadirkan karakter rasa ${flavorPref}${tempNote ? ` (${tempNote})` : ''} dalam batas budget ${formatIDR(budget)}.`
-            : `Matched for a ${mood} mood during ${purpose}: brings a ${flavorPref}${tempNote ? ` (${tempNote})` : ''} profile within your ${formatIDR(budget)} budget.`,
-      }))
-    );
+    setResults(buildLocalRecommendations());
   };
 
   const handleFindMood = async () => {
     setLoading(true);
     setError('');
+    setFallbackNotice('');
     try {
       const payload = {
         mood,
@@ -116,12 +121,16 @@ export const MoodMakerPage: React.FC = () => {
 
       const contentType = res.headers.get('content-type') || '';
       const isJson = contentType.includes('application/json');
-      if (!isJson) {
-        throw new Error(
+
+      // Published static hosts return index.html (text/html) for /api/* routes —
+      // show Local Menu Matcher immediately with an honest non-AI notice.
+      if (!isJson || res.status === 404) {
+        runLocalMatcher(
           language === 'id'
-            ? 'Server rekomendasi AI tidak merespons di alamat ini (bukan respons JSON). Kamu tetap bisa pakai Pencocok Menu Lokal di bawah.'
-            : 'AI recommendation server did not return JSON at this URL. You can still use the Local Menu Matcher below.'
+            ? `Endpoint AI tidak aktif di alamat ini (HTTP ${res.status}, bukan JSON). Menampilkan hasil Pencocok Menu Lokal (tanpa AI).`
+            : `AI endpoint is not active at this URL (HTTP ${res.status}, non-JSON). Showing Local Menu Matcher results (non-AI).`
         );
+        return;
       }
 
       const data = (await res.json()) as {
@@ -166,6 +175,7 @@ export const MoodMakerPage: React.FC = () => {
     setResults(null);
     setEngineMode(null);
     setError('');
+    setFallbackNotice('');
   };
 
   const moodOptions = [
@@ -374,11 +384,17 @@ export const MoodMakerPage: React.FC = () => {
               <p>{error}</p>
               <button
                 type="button"
-                onClick={runLocalMatcher}
+                onClick={() => runLocalMatcher()}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#4D1B20] text-white dark:bg-[#D9B282] dark:text-[#230C0F] font-semibold"
               >
                 {language === 'id' ? 'Gunakan Pencocok Menu Lokal' : 'Use Local Menu Matcher'}
               </button>
+            </div>
+          )}
+
+          {fallbackNotice && !error && (
+            <div className="rounded-xl border border-[#DAC2B3] dark:border-[#461D22] bg-[#F4EAE1] dark:bg-[#211013] px-4 py-3 text-xs text-[#6B4649] dark:text-[#DECBC0]">
+              {fallbackNotice}
             </div>
           )}
 
