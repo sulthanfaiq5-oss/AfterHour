@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 
 dotenv.config();
 
@@ -12,7 +12,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json({ limit: '1mb' }));
 
@@ -316,51 +316,6 @@ interface MoodRecommendation {
   reason: string;
 }
 
-function buildRuleBasedRecommendations(req: MoodMakerRequest): MoodRecommendation[] {
-  const { mood, purpose, beveragePref, flavorPref, tempPref, budget, language, catalog } = req;
-
-  const eligible = catalog.filter((item) => {
-    if (!item.available || !item.isDrink) return false;
-    if (item.price > budget) return false;
-    const isCoffee = item.category === 'Coffee' || item.category === 'Signature Coffee';
-    if (beveragePref === 'coffee' && !isCoffee) return false;
-    if (beveragePref === 'non-coffee' && isCoffee) return false;
-    if (tempPref !== 'any' && item.temps.length > 0 && !item.temps.includes(tempPref)) return false;
-    return true;
-  });
-
-  const pool =
-    eligible.length > 0
-      ? eligible
-      : catalog.filter((item) => item.available && item.isDrink && item.price <= Math.max(budget, 28000));
-
-  const scored = pool.map((item) => {
-    let score = 0;
-    if (item.flavorTags.includes(flavorPref)) score += 4;
-    if (item.moodTags.includes(mood)) score += 3;
-    if (purpose === 'study' || purpose === 'work') {
-      if (item.moodTags.includes('focus')) score += 2;
-    } else if (purpose === 'relax') {
-      if (item.moodTags.includes('chill') || item.moodTags.includes('comfort')) score += 2;
-    } else if (purpose === 'meal') {
-      if (item.flavorTags.includes('fruity') || item.category === 'Tea') score += 2;
-    }
-    return { item, score };
-  });
-
-  scored.sort((a, b) => b.score - a.score || a.item.price - b.item.price);
-  const top = scored.slice(0, 3);
-
-  return top.map(({ item }) => {
-    const tempNote = tempPref === 'any' ? '' : tempPref === 'Hot' ? (language === 'id' ? 'hangat' : 'warm') : (language === 'id' ? 'dingin' : 'iced');
-    const reason =
-      language === 'id'
-        ? `Cocok untuk suasana ${mood} dan aktivitas ${purpose}: menghadirkan karakter rasa ${flavorPref}${tempNote ? ` (${tempNote})` : ''} dalam batas budget Rp${budget.toLocaleString('id-ID')}.`
-        : `Matched for a ${mood} mood during ${purpose}: brings a ${flavorPref}${tempNote ? ` (${tempNote})` : ''} profile comfortably within your Rp${budget.toLocaleString('id-ID')} budget.`;
-    return { productId: item.id, reason };
-  });
-}
-
 app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
@@ -372,9 +327,14 @@ app.post('/api/mood-maker', async (req, res) => {
   try {
     const body = req.body as Partial<MoodMakerRequest>;
     if (!body || !Array.isArray(body.catalog) || typeof body.budget !== 'number') {
-      res.status(400).json({ error: 'Invalid Mood Maker payload.' });
+      res.status(400).json({ error: 'Payload Mood Maker tidak valid.' });
       return;
     }
+
+    const language: 'id' | 'en' = body.language === 'en' ? 'en' : 'id';
+    const drinkCatalog = body.catalog
+      .filter((item): item is MoodMakerCatalogItem => Boolean(item && typeof item.id === 'string'))
+      .slice(0, 100);
 
     const sanitizedReq: MoodMakerRequest = {
       mood: String(body.mood || 'focus').slice(0, 40),
@@ -388,20 +348,22 @@ app.post('/api/mood-maker', async (req, res) => {
           ? body.flavorPref
           : 'creamy',
       tempPref: body.tempPref === 'Hot' || body.tempPref === 'Iced' ? body.tempPref : 'any',
-      budget: Math.max(15000, Math.min(40000, Number(body.budget) || 28000)),
-      language: body.language === 'en' ? 'en' : 'id',
-      catalog: body.catalog.slice(0, 40),
+      budget: Math.max(8000, Math.min(65000, Number(body.budget) || 28000)),
+      language,
+      catalog: drinkCatalog,
     };
 
     const apiKey = process.env.GEMINI_API_KEY;
     const hasKey = Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY' && apiKey.trim().length > 10);
 
     if (!hasKey) {
-      const recommendations = buildRuleBasedRecommendations(sanitizedReq);
-      res.json({
-        mode: 'rule-based',
+      res.status(503).json({
+        code: 'API_KEY_MISSING',
         aiAvailable: false,
-        recommendations,
+        error:
+          language === 'id'
+            ? 'Kunci API Gemini belum aktif di server (Settings > Secrets). Kamu tetap bisa memakai Pencocok Menu Lokal.'
+            : 'Gemini API key is not configured on the server (Settings > Secrets). You can still use Local Menu Matcher.',
       });
       return;
     }
@@ -418,70 +380,121 @@ app.post('/api/mood-maker', async (req, res) => {
     const eligibleCatalog = sanitizedReq.catalog.filter(
       (item) => item.available && item.isDrink && item.price <= sanitizedReq.budget
     );
-    const catalogForPrompt = eligibleCatalog.length > 0 ? eligibleCatalog : sanitizedReq.catalog.filter((i) => i.available && i.isDrink);
+    const catalogForPrompt =
+      eligibleCatalog.length > 0
+        ? eligibleCatalog
+        : sanitizedReq.catalog.filter((i) => i.available && i.isDrink);
 
-    const promptText = `You are the AFTER HOUR Mood Maker barista assistant.
-Customer preferences:
+    if (catalogForPrompt.length === 0) {
+      res.status(400).json({
+        code: 'EMPTY_CATALOG',
+        aiAvailable: true,
+        error:
+          language === 'id'
+            ? 'Belum ada minuman tersedia yang bisa direkomendasikan.'
+            : 'No available drinks found to recommend.',
+      });
+      return;
+    }
+
+    const promptText = `Customer preferences:
 - Mood: ${sanitizedReq.mood}
 - Activity/Purpose: ${sanitizedReq.purpose}
 - Category preference: ${sanitizedReq.beveragePref}
 - Flavor preference: ${sanitizedReq.flavorPref}
 - Temperature: ${sanitizedReq.tempPref}
 - Max Budget: Rp${sanitizedReq.budget}
-- Language for output reasons: ${sanitizedReq.language === 'id' ? 'Indonesian' : 'English'}
+- Output language for reason: ${language === 'id' ? 'Indonesian' : 'English'}
 
 Available drinks catalog (choose ONLY from these product IDs):
-${JSON.stringify(catalogForPrompt.map((c) => ({ id: c.id, name: c.name, category: c.category, price: c.price, flavorTags: c.flavorTags, temps: c.temps })))}
+${JSON.stringify(
+      catalogForPrompt.map((c) => ({
+        id: c.id,
+        name: c.name,
+        category: c.category,
+        price: c.price,
+        flavorTags: c.flavorTags,
+        moodTags: c.moodTags,
+        temps: c.temps,
+      }))
+    )}`;
 
-Rules:
-1. Return at most 3 recommendations from the provided catalog IDs.
-2. Never claim coffee cures medical issues, depression, anxiety, or mood disorders. Keep tone warm, practical, and focused on flavor & coffee moment.
-3. Keep each reason under 28 words in ${sanitizedReq.language === 'id' ? 'Indonesian' : 'English'}.`;
-
-    const aiPromise = ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: promptText,
-      config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            recommendations: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  productId: { type: Type.STRING },
-                  reason: { type: Type.STRING },
+    const runInteraction = () =>
+      ai.interactions.create({
+        model: 'gemini-helium',
+        input: promptText,
+        system_instruction:
+          'You are the AFTER HOUR Mood Maker barista assistant. Return at most 3 recommendations strictly from the provided catalog product IDs, prioritizing budget, beverage category, flavor profile, mood, and temperature. Never claim drinks cure medical issues, depression, anxiety, or mood disorders. Keep tone warm, concise, and each reason under 28 words in the requested output language.',
+        store: false,
+        generation_config: { thinking_level: 'low' },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              recommendations: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    productId: { type: 'string' },
+                    reason: { type: 'string' },
+                  },
+                  required: ['productId', 'reason'],
                 },
               },
             },
+            required: ['recommendations'],
           },
         },
-      },
-    });
+      });
 
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('AI timeout')), 6000)
-    );
+    let interaction;
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        interaction = await Promise.race([
+          runInteraction(),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('AI_TIMEOUT')), 15000)
+          ),
+        ]);
+        break;
+      } catch (err) {
+        lastErr = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        const status = (err as { status?: number })?.status;
+        const retryable =
+          status === 503 || status === 500 || status === 429 || msg === 'AI_TIMEOUT';
+        if (attempt === 0 && retryable) {
+          await new Promise((r) => setTimeout(r, 800));
+          continue;
+        }
+        throw err;
+      }
+    }
 
-    const response = await Promise.race([aiPromise, timeoutPromise]);
+    if (!interaction) throw lastErr ?? new Error('No response from Gemini');
 
-    const parsed = JSON.parse((response.text ?? '{"recommendations":[]}').trim()) as {
+    const rawText = (interaction.output_text ?? '').trim();
+    const parsed = JSON.parse(rawText || '{"recommendations":[]}') as {
       recommendations?: MoodRecommendation[];
     };
 
-    const validIds = new Set(sanitizedReq.catalog.map((c) => c.id));
+    const validIds = new Set(catalogForPrompt.map((c) => c.id));
     const filtered = (parsed.recommendations ?? [])
       .filter((r) => typeof r.productId === 'string' && validIds.has(r.productId) && typeof r.reason === 'string')
       .slice(0, 3);
 
     if (filtered.length === 0) {
-      res.json({
-        mode: 'rule-based',
+      res.status(502).json({
+        code: 'EMPTY_AI_RESULT',
         aiAvailable: true,
-        recommendations: buildRuleBasedRecommendations(sanitizedReq),
+        error:
+          language === 'id'
+            ? 'AI tidak mengembalikan menu yang cocok. Silakan coba lagi atau gunakan Pencocok Menu Lokal.'
+            : 'AI returned no matching menu items. Please retry or use Local Menu Matcher.',
       });
       return;
     }
@@ -492,24 +505,48 @@ Rules:
       recommendations: filtered,
     });
   } catch (err) {
-    console.error('Mood Maker error, switching to rule-based fallback:', err instanceof Error ? err.message : err);
-    const body = req.body as MoodMakerRequest;
-    res.json({
-      mode: 'rule-based',
+    const status = (err as { status?: number })?.status;
+    const message = err instanceof Error ? err.message : String(err);
+    const language: 'id' | 'en' = req.body?.language === 'en' ? 'en' : 'id';
+    console.error('Mood Maker Gemini API error:', status ?? '', message);
+
+    if (status === 403 || message.includes('API_KEY_INVALID') || message.includes('PERMISSION_DENIED')) {
+      res.status(403).json({
+        code: 'API_KEY_INVALID',
+        aiAvailable: false,
+        error:
+          language === 'id'
+            ? 'Kunci API Gemini tidak valid atau ditolak. Periksa API key di Settings > Secrets.'
+            : 'Gemini API key is invalid or denied. Please check your key in Settings > Secrets.',
+      });
+      return;
+    }
+
+    if (status === 429 || message.includes('RESOURCE_EXHAUSTED')) {
+      res.status(429).json({
+        code: 'QUOTA_EXCEEDED',
+        aiAvailable: false,
+        error:
+          language === 'id'
+            ? 'Kuota AI sementara habis (429). Coba beberapa saat lagi atau gunakan Pencocok Menu Lokal.'
+            : 'AI quota temporarily exceeded (429). Try again shortly or use Local Menu Matcher.',
+      });
+      return;
+    }
+
+    res.status(status === 503 || message === 'AI_TIMEOUT' ? 503 : 500).json({
+      code: message === 'AI_TIMEOUT' ? 'AI_TIMEOUT' : 'UPSTREAM_ERROR',
       aiAvailable: false,
-      fallbackReason: 'AI service unavailable; using rule-based matcher.',
-      recommendations: buildRuleBasedRecommendations({
-        mood: String(body?.mood || 'focus'),
-        purpose: String(body?.purpose || 'work'),
-        beveragePref: body?.beveragePref || 'any',
-        flavorPref: body?.flavorPref || 'creamy',
-        tempPref: body?.tempPref || 'any',
-        budget: Number(body?.budget) || 28000,
-        language: body?.language === 'en' ? 'en' : 'id',
-        catalog: Array.isArray(body?.catalog) ? body.catalog : [],
-      }),
+      error:
+        language === 'id'
+          ? 'Layanan AI sedang sibuk atau lambat merespons. Silakan coba lagi atau gunakan Pencocok Menu Lokal.'
+          : 'AI service is temporarily busy or timed out. Please retry or use Local Menu Matcher.',
     });
   }
+});
+
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint tidak ditemukan.' });
 });
 
 async function startServer() {

@@ -24,6 +24,63 @@ export const MoodMakerPage: React.FC = () => {
   const [engineMode, setEngineMode] = useState<'ai' | 'rule-based' | null>(null);
   const [results, setResults] = useState<MoodResultItem[] | null>(null);
 
+  const runLocalMatcher = () => {
+    const eligible = products.filter((item) => {
+      if (!item.available || !item.isDrink) return false;
+      if (item.price > budget) return false;
+      const isCoffee = item.category === 'Coffee' || item.category === 'Signature Coffee';
+      if (beveragePref === 'coffee' && !isCoffee) return false;
+      if (beveragePref === 'non-coffee' && isCoffee) return false;
+      const temps = item.variantOptions.temps ?? [];
+      if (tempPref !== 'any' && temps.length > 0 && !temps.includes(tempPref)) return false;
+      return true;
+    });
+
+    const pool =
+      eligible.length > 0
+        ? eligible
+        : products.filter((item) => item.available && item.isDrink && item.price <= Math.max(budget, 28000));
+
+    const scored = pool.map((item) => {
+      let score = 0;
+      if (item.flavorTags.includes(flavorPref)) score += 4;
+      if (item.moodTags.includes(mood as (typeof item.moodTags)[number])) score += 3;
+      if (purpose === 'study' || purpose === 'work') {
+        if (item.moodTags.includes('focus')) score += 2;
+      } else if (purpose === 'relax') {
+        if (item.moodTags.includes('chill') || item.moodTags.includes('comfort')) score += 2;
+      } else if (purpose === 'meal') {
+        if (item.flavorTags.includes('fruity') || item.category === 'Tea') score += 2;
+      }
+      return { item, score };
+    });
+
+    scored.sort((a, b) => b.score - a.score || a.item.price - b.item.price);
+    const top = scored.slice(0, 3);
+    const tempNote =
+      tempPref === 'any'
+        ? ''
+        : tempPref === 'Hot'
+        ? language === 'id'
+          ? 'hangat'
+          : 'warm'
+        : language === 'id'
+        ? 'dingin'
+        : 'iced';
+
+    setError('');
+    setEngineMode('rule-based');
+    setResults(
+      top.map(({ item }) => ({
+        productId: item.id,
+        reason:
+          language === 'id'
+            ? `Cocok untuk suasana ${mood} dan aktivitas ${purpose}: menghadirkan karakter rasa ${flavorPref}${tempNote ? ` (${tempNote})` : ''} dalam batas budget ${formatIDR(budget)}.`
+            : `Matched for a ${mood} mood during ${purpose}: brings a ${flavorPref}${tempNote ? ` (${tempNote})` : ''} profile within your ${formatIDR(budget)} budget.`,
+      }))
+    );
+  };
+
   const handleFindMood = async () => {
     setLoading(true);
     setError('');
@@ -36,17 +93,19 @@ export const MoodMakerPage: React.FC = () => {
         tempPref,
         budget,
         language,
-        catalog: products.map((p) => ({
-          id: p.id,
-          name: language === 'id' ? p.name : p.nameEn,
-          category: p.category,
-          price: p.price,
-          flavorTags: p.flavorTags,
-          moodTags: p.moodTags,
-          available: p.available,
-          isDrink: p.isDrink,
-          temps: p.variantOptions.temps ?? [],
-        })),
+        catalog: products
+          .filter((p) => p.isDrink && p.available)
+          .map((p) => ({
+            id: p.id,
+            name: language === 'id' ? p.name : p.nameEn,
+            category: p.category,
+            price: p.price,
+            flavorTags: p.flavorTags,
+            moodTags: p.moodTags,
+            available: p.available,
+            isDrink: p.isDrink,
+            temps: p.variantOptions.temps ?? [],
+          })),
       };
 
       const res = await fetch('/api/mood-maker', {
@@ -55,19 +114,49 @@ export const MoodMakerPage: React.FC = () => {
         body: JSON.stringify(payload),
       });
 
-      if (!res.ok) throw new Error('Request failed');
+      const contentType = res.headers.get('content-type') || '';
+      const isJson = contentType.includes('application/json');
+      if (!isJson) {
+        throw new Error(
+          language === 'id'
+            ? 'Server rekomendasi AI tidak merespons di alamat ini (bukan respons JSON). Kamu tetap bisa pakai Pencocok Menu Lokal di bawah.'
+            : 'AI recommendation server did not return JSON at this URL. You can still use the Local Menu Matcher below.'
+        );
+      }
+
       const data = (await res.json()) as {
-        mode: 'ai' | 'rule-based';
-        recommendations: MoodResultItem[];
+        mode?: 'ai' | 'rule-based';
+        recommendations?: MoodResultItem[];
+        error?: string;
       };
-      setEngineMode(data.mode);
+
+      if (!res.ok) {
+        throw new Error(
+          data.error ||
+            (language === 'id'
+              ? `Permintaan gagal (status ${res.status}). Silakan coba lagi.`
+              : `Request failed (status ${res.status}). Please try again.`)
+        );
+      }
+
+      if (!Array.isArray(data.recommendations) || data.recommendations.length === 0) {
+        throw new Error(
+          language === 'id'
+            ? 'AI tidak mengembalikan rekomendasi yang cocok. Coba ubah preferensi atau gunakan Pencocok Menu Lokal.'
+            : 'AI returned no matching recommendations. Try adjusting filters or use Local Menu Matcher.'
+        );
+      }
+
+      setEngineMode(data.mode === 'ai' ? 'ai' : 'rule-based');
       setResults(data.recommendations);
-    } catch {
-      setError(
-        language === 'id'
-          ? 'Gagal memproses rekomendasi saat ini. Silakan coba lagi.'
-          : 'Unable to fetch recommendations right now. Please try again.'
-      );
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message && err.message !== 'Failed to fetch'
+          ? err.message
+          : language === 'id'
+          ? 'Gagal terhubung ke server rekomendasi AI. Periksa koneksi atau gunakan Pencocok Menu Lokal.'
+          : 'Unable to reach the AI recommendation server. Check your connection or use Local Menu Matcher.';
+      setError(msg);
     } finally {
       setLoading(false);
     }
@@ -281,8 +370,15 @@ export const MoodMakerPage: React.FC = () => {
         {/* Recommendations Panel */}
         <div className="lg:col-span-6 space-y-5">
           {error && (
-            <div className="rounded-xl border border-[#B94A3E] bg-[#B94A3E]/10 p-4 text-xs text-[#B94A3E]">
-              {error}
+            <div className="rounded-xl border border-[#B94A3E] bg-[#B94A3E]/10 p-4 text-xs text-[#B94A3E] space-y-3">
+              <p>{error}</p>
+              <button
+                type="button"
+                onClick={runLocalMatcher}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#4D1B20] text-white dark:bg-[#D9B282] dark:text-[#230C0F] font-semibold"
+              >
+                {language === 'id' ? 'Gunakan Pencocok Menu Lokal' : 'Use Local Menu Matcher'}
+              </button>
             </div>
           )}
 
@@ -310,8 +406,8 @@ export const MoodMakerPage: React.FC = () => {
                         ? 'Ditenagai Gemini AI melalui server aman AFTER HOUR'
                         : 'Powered by server-side Gemini AI'
                       : language === 'id'
-                      ? 'Menggunakan rule-based matcher lokal (AI API belum aktif)'
-                      : 'Using local rule-based matcher (AI API key not active)'}
+                      ? 'Menggunakan Pencocok Menu Lokal (tanpa AI)'
+                      : 'Using Local Menu Matcher (non-AI)'}
                   </p>
                 </div>
                 <button
